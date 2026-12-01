@@ -652,7 +652,7 @@ def dcnm_get_switch_policies(module, serial_numbers, multi_switch_path, single_s
     has a policy group attached, because the group appears with a policy ID
     such as "POLICY-GROUP-683600~<serial>" that ND fails to parse. In that
     case the policies are read one switch at a time with single_switch_path
-    (".../policies/switches/{}"). 
+    (".../policies/switches/{}").
 
     :param module: AnsibleModule
     :param serial_numbers: list of serial numbers, or a comma-separated string
