@@ -10,6 +10,7 @@ import json
 import pytest
 
 from ansible_collections.cisco.dcnm.plugins.modules import dcnm_interface
+from ansible_collections.cisco.dcnm.plugins.module_utils.gie_engine import GIE_ENABLED_PATCH_VERSIONS
 
 from .helpers.ethernet_controller import trunk_host_nv
 from .helpers.vpc_controller import IP1
@@ -496,20 +497,45 @@ def folded(got):
 
 
 # ------------------------------------------------------------------ positive control: unchanged requests and payloads
-def test_coherent_creation_keeps_its_exact_request_sequence_and_payloads():
+SMU_DECLARED_VPC_NVPAIRS = ("ENABLE_PFC", "ENABLE_QOS", "QOS_POLICY", "QUEUING_POLICY")
+
+
+def _vpc_creation(patch_version=None):
     ctrl = V.baseline_ctrl()
     V.create_previews(ctrl)
-    status, result = V.run_vpc(ctrl, [V.vpc_item()])
+    status, result = V.run_vpc(ctrl, [V.vpc_item()], patch_version=patch_version)
     assert status == "exit" and result["changed"] is True, result
     calls = [(m, p.split("/appcenter/cisco/ndfc/api/v1/lan-fabric")[-1]) for m, p, _d in ctrl.calls]
     writes = [d for m, _p, d in ctrl.calls if m in ("POST", "PUT", "DELETE")]
+    return calls, writes
+
+
+def _without_smu_declared(writes):
+    out = []
+    for d in writes:
+        body = json.loads(d) if isinstance(d, str) else d
+        for item in body if isinstance(body, list) else [body]:
+            for intf in (item.get("interfaces") or []) if isinstance(item, dict) else []:
+                for key in SMU_DECLARED_VPC_NVPAIRS:
+                    (intf.get("nvPairs") or {}).pop(key, None)
+        out.append(json.dumps(body, sort_keys=True))
+    return out
+
+
+def test_coherent_creation_keeps_its_exact_request_sequence_and_payloads():
     # measured on the unmodified base 3bfa68cb with the same double: 26 calls, create + deploy (unchanged through d76094b0).
     # PREWRITE-REUSE: the pre-write vPC compare reuses this invocation's own complete generic reads of the same physical serial:
     # the policy list of FDO00000001 and FDO00000002 and the bulk detail of FDO00000002 are no longer read twice -> 23 calls.
-    # The writes (create + deploy payloads) are byte-identical to the base.
+    # With an approved patch_version the writes (create + deploy payloads) are byte-identical to the base. Source lot ps1: without
+    # one, the SMU-declared defaults (ENABLE_PFC, ENABLE_QOS, QOS_POLICY, QUEUING_POLICY) are not sent, and nothing else changes.
+    calls, writes = _vpc_creation(sorted(GIE_ENABLED_PATCH_VERSIONS)[0])
     assert len(calls) == 23
     assert hashlib.sha256(json.dumps(calls).encode()).hexdigest()[:16] == "052300081d2ad0bf"
     assert hashlib.sha256(json.dumps(writes).encode()).hexdigest()[:16] == "9482b18d85c7f831"
+    bare_calls, bare_writes = _vpc_creation()
+    assert bare_calls == calls
+    assert not any(key in d for d in bare_writes for key in SMU_DECLARED_VPC_NVPAIRS)
+    assert _without_smu_declared(bare_writes) == _without_smu_declared(writes)
 
 
 # ------------------------------------------------------------------ creation: each read stage, one peer, peer isolation

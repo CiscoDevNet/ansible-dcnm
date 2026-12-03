@@ -1,12 +1,12 @@
 # GENERATED - DO NOT EDIT. Static interface binding table.
 # Generator: tools/gie_generate_binding_table.py, from the approved registry YAML.
 # Runtime imports this module only; it never reads YAML or NDFC templates.
-# provenance_sha256 = 3dda05b4426a2bdc53c4de68951bc06c59ce535e33cf8b0b1ecd528dae485866
+# provenance_sha256 = ccc064a7f9f26981de3fd45838bd029f949a4e8fc6f47293f526ede61941ae66
 
 from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
-PROVENANCE_SHA256 = "3dda05b4426a2bdc53c4de68951bc06c59ce535e33cf8b0b1ecd528dae485866"
+PROVENANCE_SHA256 = "ccc064a7f9f26981de3fd45838bd029f949a4e8fc6f47293f526ede61941ae66"
 
 BINDING_TABLE = (
     {
@@ -2329,6 +2329,20 @@ BINDING_TABLE = (
         'mechanism': 'passthrough',
         'min_ndfc_version': '12.6.0.267',
         'no_log': False,
+    },
+    {
+        'parent_template': 'int_port_channel_pvlan_host',
+        'parent_nvpair': 'QUEUING_POLICY',
+        'profile_key': 'queuing_policy',
+        'applicable_interface_type': 'pc',
+        'applicable_mode': 'pvlan',
+        'type': 'string',
+        'default_template': '',
+        'reset_wire': '',
+        'mechanism': 'passthrough',
+        'min_ndfc_version': '12.6.0.267',
+        'no_log': False,
+        'string_compare': 'exact',
     },
     {
         'parent_template': 'int_port_channel_pvlan_host',
@@ -5828,6 +5842,60 @@ BINDING_TABLE = (
         'mechanism': 'passthrough',
         'min_ndfc_version': '12.6.0.267',
         'no_log': False,
+    },
+    {
+        'parent_template': 'int_vpc_pvlan_host',
+        'parent_nvpair': 'ENABLE_PFC',
+        'profile_key': 'enable_pfc',
+        'applicable_interface_type': 'vpc',
+        'applicable_mode': 'pvlan',
+        'type': 'boolean',
+        'default_template': False,
+        'reset_wire': 'false',
+        'mechanism': 'passthrough',
+        'min_ndfc_version': '12.6.0.267',
+        'no_log': False,
+    },
+    {
+        'parent_template': 'int_vpc_pvlan_host',
+        'parent_nvpair': 'ENABLE_QOS',
+        'profile_key': 'enable_qos',
+        'applicable_interface_type': 'vpc',
+        'applicable_mode': 'pvlan',
+        'type': 'boolean',
+        'default_template': False,
+        'reset_wire': 'false',
+        'mechanism': 'passthrough',
+        'min_ndfc_version': '12.6.0.267',
+        'no_log': False,
+    },
+    {
+        'parent_template': 'int_vpc_pvlan_host',
+        'parent_nvpair': 'QOS_POLICY',
+        'profile_key': 'qos_policy',
+        'applicable_interface_type': 'vpc',
+        'applicable_mode': 'pvlan',
+        'type': 'string',
+        'default_template': '',
+        'reset_wire': '',
+        'mechanism': 'passthrough',
+        'min_ndfc_version': '12.6.0.267',
+        'no_log': False,
+        'string_compare': 'exact',
+    },
+    {
+        'parent_template': 'int_vpc_pvlan_host',
+        'parent_nvpair': 'QUEUING_POLICY',
+        'profile_key': 'queuing_policy',
+        'applicable_interface_type': 'vpc',
+        'applicable_mode': 'pvlan',
+        'type': 'string',
+        'default_template': '',
+        'reset_wire': '',
+        'mechanism': 'passthrough',
+        'min_ndfc_version': '12.6.0.267',
+        'no_log': False,
+        'string_compare': 'exact',
     },
     {
         'parent_template': 'int_vpc_pvlan_host',

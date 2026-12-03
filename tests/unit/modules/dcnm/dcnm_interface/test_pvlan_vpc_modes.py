@@ -599,7 +599,9 @@ def test_combinations_the_template_cannot_honour_are_refused_before_any_write(ha
 
 
 def test_raw_values_follow_the_template_types():
-    assert P.vpc_not_implemented(dict(_raw(), enable_qos="yes"), "vPC10") == ["enable_qos must be a boolean"]
+    # enable_qos is a registry companion (source lot ps1): the engine checks its type.
+    assert P.vpc_not_implemented(dict(_raw(), enable_qos="yes"), "vPC10") == [
+        "explicit value for 'enable_qos' on parent 'int_vpc_pvlan_host' has an invalid native type; no change was sent"]
     assert "qos_policy must be one policy-map name" in P.vpc_not_implemented(dict(_raw(), qos_policy="a b"), "vPC10")[0]
     out = _reconcile("merged", _have(), patch=None, **ON)
     assert out["update"] is False and any("requires caller-supplied patch_version" in b for b in out["blocked"]), out["blocked"]

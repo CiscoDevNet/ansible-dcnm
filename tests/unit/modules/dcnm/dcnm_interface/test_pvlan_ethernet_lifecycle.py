@@ -394,9 +394,12 @@ def test_e13_registry_rows_and_resets_are_unchanged_except_the_c1_pvlan_companio
     # port-channel statistics and Ethernet dot1q-tunnel QoS and PFC rows, measured live on those parents (no PVLAN
     # parent); + 1 reset on the existing routed port-channel PFC row, measured live on that parent (no PVLAN parent);
     # + 4 rows and one reset (the gate): routed Ethernet BFD interval, lot smu020_routed_bfd (no PVLAN parent).
+    # + 5 rows, 5 resets and 5 PVLAN rows: the port-channel and vPC PFC, QoS and queuing companions that only the SMU
+    # templates declare, lot ps1_pvlan_smu_qos (inferred resets).
     assert (rows, resets, pvlan) == (234 + 11 + 1 + 5 + 5 + 1 + 19 + 1 + 4 + 12 + 2 + 13 + 6 + 7 + 3 + 23 + 37 + 6 + 3
-                                     + 3 + 4 + 7 + 12 + 37 + 4,
-                                     207 + 11 + 1 + 5 + 5 + 1 + 16 + 1 + 2 + 12 + 2 + 10 + 9 + 4 + 5 + 4 + 1 + 1, 11 + 1)
+                                     + 3 + 4 + 7 + 12 + 37 + 4 + 5,
+                                     207 + 11 + 1 + 5 + 5 + 1 + 16 + 1 + 2 + 12 + 2 + 10 + 9 + 4 + 5 + 4 + 1 + 1 + 5,
+                                     11 + 1 + 5)
 
 
 # ===================================================================================== E14

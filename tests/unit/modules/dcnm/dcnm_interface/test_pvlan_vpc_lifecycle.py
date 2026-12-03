@@ -617,7 +617,10 @@ def test_symmetric_update_sends_the_full_set_gates_both_peers_and_reads_both_bac
     sent = body[0]["interfaces"][0]["nvPairs"]
     assert body[0]["policy"] == VPC_HOST and body[0]["interfaces"][0]["serialNumber"] == PAIR
     assert P.pairs_from_wire(sent["ASSOCIATION_LIST"], "ASSOCIATION_LIST") == [(PRIMARY, 2213)]
-    assert sent["PEER1_MEMBER_INTERFACES"] == M1 and sent["PEER2_MEMBER_INTERFACES"] == M2 and len(sent) >= 39, "the FULL set is sent"
+    # The FULL set is sent. Source lot ps1: without patch_version the four SMU-declared nvPairs (ENABLE_PFC, ENABLE_QOS, QOS_POLICY,
+    # QUEUING_POLICY) are not synthesized, and the HAVE created by the module without one does not hold them.
+    assert sent["PEER1_MEMBER_INTERFACES"] == M1 and sent["PEER2_MEMBER_INTERFACES"] == M2 and len(sent) >= 35, "the FULL set is sent"
+    assert not {"ENABLE_PFC", "ENABLE_QOS", "QOS_POLICY", "QUEUING_POLICY"} & set(sent)
     order = ctrl.order()
     assert order == ["PREVIEW", "PREVIEW", "MODIFY", "PREVIEW", "PREVIEW", "DEPLOY"], "prior state of both peers, then the write, then the gate"
     assert [g["site"] for g in result["pvlan_gate"]] == ["prior", "prior", "deploy", "deploy"]

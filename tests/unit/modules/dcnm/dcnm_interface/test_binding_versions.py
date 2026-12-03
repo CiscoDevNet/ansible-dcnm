@@ -326,17 +326,18 @@ class TestPV09InventoryInvariants:
         # The eleven PVLAN companion rows, each with an inferred reset: 234 + 11, 207 + 11; plus one vPC PVLAN row.
         # + 5: 0b_37, + 5: 0b_38, + 1: 0b_39, + 19: 0b_40, + 1: rs1, + 4: pl1, + 12: ul1, + 2: 0b_41, + 13: 0b_42,
         # + 76: a4_1 to a4_5, + 6: vm1, + 3: dr1, + 63: rp1 to rp5 (no reset_wire: removal not measured),
-        # + 4: smu020_routed_bfd (no reset_wire: withdrawal not established)
+        # + 4: smu020_routed_bfd (no reset_wire: withdrawal not established), + 5: ps1_pvlan_smu_qos (inferred resets)
         assert len(BINDING_TABLE) == (234 + 11 + 1 + 5 + 5 + 1 + 19 + 1 + 4 + 12 + 2 + 13 + 6 + 7 + 3 + 23 + 37 + 6 + 3
-                                      + 3 + 4 + 7 + 12 + 37 + 4)
+                                      + 3 + 4 + 7 + 12 + 37 + 4 + 5)
         # + 0b_37 to 0b_42, rs1, pl1, ul1, + 9: the routed port-channel resets measured live on that parent,
         # + 4: the trunk Ethernet and trunk port-channel spanning-tree resets measured live on those parents,
         # + 5: the dot1q-tunnel port-channel LACP, CDP and link-type resets measured live on that parent,
         # + 4: the routed port-channel statistics and Ethernet dot1q-tunnel QoS and PFC resets measured live on those
         # parents, + 1: the routed port-channel PFC reset measured live on that parent, + 1: the SMU 020 routed
-        # Ethernet BFD interval gate, its "false" measured live by a direct request
+        # Ethernet BFD interval gate, its "false" measured live by a direct request, + 5: the PVLAN port-channel and
+        # vPC PFC, QoS and queuing rows of lot ps1_pvlan_smu_qos (inferred)
         assert sum(1 for b in BINDING_TABLE if b.get("reset_wire") is not None) == (
-            207 + 11 + 1 + 5 + 5 + 1 + 16 + 1 + 2 + 12 + 2 + 10 + 9 + 4 + 5 + 4 + 1 + 1)
+            207 + 11 + 1 + 5 + 5 + 1 + 16 + 1 + 2 + 12 + 2 + 10 + 9 + 4 + 5 + 4 + 1 + 1 + 5)
 
     def test_smu_unsupported_exception_unchanged(self):
         smu = [b for b in BINDING_TABLE if b.get("smu_unsupported")]
@@ -408,8 +409,9 @@ class TestPV09InventoryInvariants:
         # disable_unmeasured and no reset_wire (was cae74935...).
         # Their gate with reset_wire "false" and without disable_unmeasured, measured live by a direct request (was
         # badbd6e9...).
+        # The five PVLAN port-channel and vPC PFC, QoS and queuing rows of lot ps1_pvlan_smu_qos (was 3dda05b4...).
         assert PROVENANCE_SHA256 == (
-            "3dda05b4426a2bdc53c4de68951bc06c59ce535e33cf8b0b1ecd528dae485866"
+            "ccc064a7f9f26981de3fd45838bd029f949a4e8fc6f47293f526ede61941ae66"
         )
 
 
