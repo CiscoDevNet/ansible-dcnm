@@ -496,5 +496,11 @@ PVLAN_ROUTE_RESET_ROWS = (
     (P.VPC_HOST_POLICY, "queuingStats", "disable_queuing_stats", "true", "false"),
     (P.VPC_HOST_POLICY, "aclFilter", "acl_filter", "OLD-ACL", ""),
     (P.VPC_HOST_POLICY, "qosStatsSuppressed", "disable_qos_stats", "true", "false"),  # ingress QoS
+    # Lot ps1_pvlan_smu_qos: declared by the SMU templates only; the reset needs an applicable patch_version.
+    (P.PO_HOST_POLICY, "QUEUING_POLICY", "queuing_policy", "OLD-QUEUING", ""),
+    (P.VPC_HOST_POLICY, "ENABLE_PFC", "enable_pfc", "true", "false"),
+    (P.VPC_HOST_POLICY, "ENABLE_QOS", "enable_qos", "true", "false"),
+    (P.VPC_HOST_POLICY, "QOS_POLICY", "qos_policy", "OLD-QOS", ""),
+    (P.VPC_HOST_POLICY, "QUEUING_POLICY", "queuing_policy", "OLD-QUEUING", ""),
 )
 PVLAN_ROUTE_RESET_IDENTITIES = frozenset((p, n) for p, n, _k, _h, _r in PVLAN_ROUTE_RESET_ROWS)

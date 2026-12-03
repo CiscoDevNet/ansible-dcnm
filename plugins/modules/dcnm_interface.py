@@ -450,11 +450,14 @@ options:
               MTU 9216, speed Auto); any other release stops before the deployment.
             - Companion fields of mode 'pvlan' on a port-channel (NOT LIVE TESTED). Native, no
               C(patch_version) needed - 'bpdu_guard', 'port_type_fast', 'mtu', 'copy_description',
-              'enable_cdp', 'orphan_port', 'duplex', 'queuing_policy', 'disable_lacp_suspend_individual',
+              'enable_cdp', 'orphan_port', 'duplex', 'disable_lacp_suspend_individual',
               'lacp_port_priority' (1-65535) and 'lacp_rate' (normal, fast); 'bpdu_guard' takes a boolean or 'true', 'false',
               'no' in any letter case and 'speed' any letter case of its values, both sent in the template's spelling. Registered, so they need an
               approved C(patch_version) and NDFC 12.6.0.267 or later - 'disable_lldp_transmit',
-              'disable_lldp_receive', 'spanning_tree_port_type' and 'disable_queuing_stats'. 'merged'
+              'disable_lldp_receive', 'spanning_tree_port_type', 'disable_queuing_stats' and 'queuing_policy'.
+              The SMU templates declare QUEUING_POLICY on this parent and the stock ND 4.2 and 4.3 templates do not. Without an
+              approved C(patch_version) an explicit 'queuing_policy' is refused before any write, and the module neither sends
+              its template default nor clears a value the controller holds. 'merged'
               keeps an omitted field; 'replaced' returns an omitted native field to the template
               default and withdraws an omitted registered field to its reset (inferred, not measured
               on this policy), or keeps it when the patch context is not approved. CDP, LLDP and the
@@ -901,12 +904,15 @@ options:
               policies again.
             - Companion fields of C(pvlan) on a vPC, shared by both peers (NOT LIVE TESTED). Native, no
               C(patch_version) needed - C(bpdu_guard), C(port_type_fast), C(mtu), C(copy_description),
-              C(enable_cdp), C(duplex), C(enable_pfc), C(queuing_policy), C(disable_lacp_suspend_individual),
-              C(enable_lacp_vpc_convergence), C(lacp_port_priority), C(lacp_rate), C(enable_qos) and
-              C(qos_policy). Registered, so they need
+              C(enable_cdp), C(duplex), C(disable_lacp_suspend_individual),
+              C(enable_lacp_vpc_convergence), C(lacp_port_priority) and C(lacp_rate). Registered, so they need
               an approved C(patch_version) and NDFC 12.6.0.267 or later - C(disable_lldp_transmit),
-              C(disable_lldp_receive), C(spanning_tree_port_type), C(disable_queuing_stats), C(acl_filter) and
-              C(disable_qos_stats).
+              C(disable_lldp_receive), C(spanning_tree_port_type), C(disable_queuing_stats), C(acl_filter),
+              C(disable_qos_stats), C(enable_pfc), C(enable_qos), C(qos_policy) and C(queuing_policy).
+              The SMU templates declare ENABLE_PFC, ENABLE_QOS, QOS_POLICY and QUEUING_POLICY on this parent and the stock
+              ND 4.2 and 4.3 templates do not. Without an approved C(patch_version) an explicit value of these four fields is
+              refused before any write, and the module neither sends their template defaults nor clears values the controller
+              holds.
               The parent hands them to both child port-channels and both members; the same merged,
               replaced and pre-write rules as the regular port-channel apply, on both peers.
               C(speed) (shared by both peers) follows the port-channel rules and reaches both child
@@ -921,7 +927,7 @@ options:
               Ingress QoS on a vPC in mode C(pvlan) (NOT LIVE TESTED) - C(enable_qos), C(qos_policy) and
               C(disable_qos_stats) follow the regular vPC merged/replaced rule (C(merged) keeps an omitted
               field, also a residual policy when it disables QoS; C(replaced) returns them to false / '' /
-              false, the last one only with an approved C(patch_version)), with two deliberate
+              false, only with an approved C(patch_version), and keeps them otherwise), with two deliberate
               differences, so this is not full parity with the regular vPC. First, a C(merged) request
               that changes only C(qos_policy) keeps the C(enable_qos) state already stored and applies
               the new policy; the regular vPC path currently sends an empty policy unless C(enable_qos)
@@ -3734,6 +3740,7 @@ from ansible_collections.cisco.dcnm.plugins.module_utils.interface_pvlan import 
     po_member_nvpairs as pvlan_po_member_nvpairs,
     po_member_baseline_problems as pvlan_po_member_baseline_problems,
     po_host_nvpairs as pvlan_po_host_nvpairs,
+    drop_inapplicable_declarations as pvlan_drop_inapplicable_declarations,
     normalize_member_list as pvlan_normalize_member_list,
     VPC_HOST_POLICY,
     VPC_PO_POLICY,
@@ -6914,7 +6921,10 @@ class DcnmIntf:
                 (k, v) for k, v in delem[profile].items()
                 if k in PO_PROFILE_KEYS and v is not None
             )
-            intf["interfaces"][0]["nvPairs"] = pvlan_po_host_nvpairs(raw, ifname)
+            # An SMU-declared companion (QUEUING_POLICY) keeps its template default only where its binding applies.
+            intf["interfaces"][0]["nvPairs"] = pvlan_drop_inapplicable_declarations(
+                pvlan_po_host_nvpairs(raw, ifname), intf["policy"], getattr(self, "ndfc_version", None),
+                getattr(self, "patch_version", None))
             # The registry companions of int_port_channel_pvlan_host go through the engine like every other
             # registered parent. An explicit one without an approved patch_version (or below the NDFC floor) refuses
             # the WHOLE batch here, while payloads are built, before any read-modify-write.
@@ -7168,7 +7178,11 @@ class DcnmIntf:
                     raw, self.vpc_ip_sn.get(delem["switch"][0], ""), [self.ip_sn.get(s_, "") for s_ in delem["switch"]], ifname)
             except PvlanError as exc:
                 self.module.fail_json(msg="vPC {0}: {1}. No change was sent.".format(ifname, exc))
-            intf["interfaces"][0]["nvPairs"] = pvlan_vpc_host_nvpairs(raw, ifname, legs)
+            # SMU-declared companions (ENABLE_PFC, ENABLE_QOS, QOS_POLICY, QUEUING_POLICY) keep their template default only where
+            # their binding applies.
+            intf["interfaces"][0]["nvPairs"] = pvlan_drop_inapplicable_declarations(
+                pvlan_vpc_host_nvpairs(raw, ifname, legs), intf["policy"], getattr(self, "ndfc_version", None),
+                getattr(self, "patch_version", None))
             # The registry companions of int_vpc_pvlan_host (shared by both peers) go through the engine; an
             # explicit one the caller's context cannot carry refuses the whole batch here, before any write.
             gie_add, gie_err = gie_contribute_nvpairs(

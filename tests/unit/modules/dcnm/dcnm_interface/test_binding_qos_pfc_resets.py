@@ -130,13 +130,19 @@ for _p in ("int_access_host", "int_port_channel_access_host", "int_port_channel_
 EXPECTED_RESETS[("int_vpc_peer_link_po", "qosStatsSuppressed")] = "false"
 EXPECTED_RESETS[("int_vpc_uplink_access", "qosStatsSuppressed")] = "false"
 EXPECTED_RESETS[("int_port_channel_pvlan_host", "queuingStats")] = "false"
+# Lot ps1_pvlan_smu_qos: the PVLAN port-channel and vPC rows that only the SMU templates declare (inferred resets).
+EXPECTED_RESETS[("int_port_channel_pvlan_host", "QUEUING_POLICY")] = ""
+EXPECTED_RESETS[("int_vpc_pvlan_host", "ENABLE_PFC")] = "false"
+EXPECTED_RESETS[("int_vpc_pvlan_host", "ENABLE_QOS")] = "false"
+EXPECTED_RESETS[("int_vpc_pvlan_host", "QOS_POLICY")] = ""
+EXPECTED_RESETS[("int_vpc_pvlan_host", "QUEUING_POLICY")] = ""
 
 
 def test_no_other_row_of_these_nvpairs_changed():
     found = {(b["parent_template"], b["parent_nvpair"]): b.get("reset_wire") for b in BINDING_TABLE
              if b["parent_nvpair"] in ("ENABLE_PFC", "ENABLE_QOS", "QOS_POLICY", "QUEUING_POLICY",
                                        "qosStatsSuppressed", "queuingStats")}
-    assert len(EXPECTED_RESETS) == 39
+    assert len(EXPECTED_RESETS) == 44
     assert found == EXPECTED_RESETS
 
 

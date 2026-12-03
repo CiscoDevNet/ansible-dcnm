@@ -123,14 +123,14 @@ def test_table_rows_are_unique_and_the_count_is_pinned():
     keys = [(b["parent_template"], b["parent_nvpair"]) for b in BINDING_TABLE]
     # 246 = 245 + the IQ1 vPC PVLAN qosStatsSuppressed row.
     # 228 + six int_vpc_dot1q_tunnel rows + eleven PVLAN companion rows + one vPC PVLAN row; + 76: lots a4_1 to a4_5;
-    # + 9: slices vm1, dr1; + 63: lots rp1 to rp5; + 4: lot smu020_routed_bfd
-    assert len(BINDING_TABLE) == 460
+    # + 9: slices vm1, dr1; + 63: lots rp1 to rp5; + 4: lot smu020_routed_bfd; + 5: lot ps1_pvlan_smu_qos
+    assert len(BINDING_TABLE) == 465
     # + slice 0b_37 (5) + slice 0b_38 (5) + slice 0b_39 (1) + slice 0b_40 (19) + slice rs1 (1) + slice pl1 (4) + slice ul1 (12)
     # + slice 0b_41 (2) + slice 0b_42 (13) + lots a4_1 to a4_5 (76) + slice vm1 (6) + slice dr1 (3) + lots rp1 to rp5 (63)
-    # + lot smu020_routed_bfd (4)
-    assert len(set(keys)) == 460, "duplicate (parent, nvpair) row"
+    # + lot smu020_routed_bfd (4) + lot ps1_pvlan_smu_qos (5)
+    assert len(set(keys)) == 465, "duplicate (parent, nvpair) row"
     pk_keys = [(b["parent_template"], b["profile_key"]) for b in BINDING_TABLE]
-    assert len(set(pk_keys)) == 460, "duplicate (parent, profile_key) row"
+    assert len(set(pk_keys)) == 465, "duplicate (parent, profile_key) row"
 
 
 def test_provenance_recalculates_from_packaged_rows():
@@ -188,7 +188,7 @@ def test_applicable_type_and_mode_are_literal_argspec_values():
 def test_generator_rejects_duplicate_missing_and_profile_key_mismatch():
     gen = _load_generator()
     rows = _as_slice_rows(BINDING_TABLE)
-    assert len(gen.compile_rows(rows)) == 460   # 246 + slices 0b_37 to 0b_42, rs1, pl1, ul1, lots a4_1 to a4_5, vm1, dr1, rp1 to rp5, smu020
+    assert len(gen.compile_rows(rows)) == 465   # 246 + slices 0b_37 to 0b_42, rs1, pl1, ul1, lots a4_1 to a4_5, vm1, dr1, rp1 to rp5, smu020, ps1
 
     with pytest.raises(ValueError, match="duplicate committed binding"):
         gen.compile_rows(rows + [dict(rows[0])])
@@ -220,7 +220,7 @@ def test_generator_enforces_the_registry_schema_per_row():
     """
     gen = _load_generator()
     rows = _as_slice_rows(BINDING_TABLE)
-    assert len(gen.compile_rows(rows)) == 460   # 246 + slices 0b_37 to 0b_42, rs1, pl1, ul1, lots a4_1 to a4_5, vm1, dr1, rp1 to rp5, smu020
+    assert len(gen.compile_rows(rows)) == 465   # 246 + slices 0b_37 to 0b_42, rs1, pl1, ul1, lots a4_1 to a4_5, vm1, dr1, rp1 to rp5, smu020, ps1
 
     nvpair = rows[0]["parent_nvpair"]
 
@@ -316,7 +316,7 @@ def test_generator_still_ignores_unrelated_uncommitted_rows():
         "mechanism": "child_pti",
         "min_ndfc_version": SUPPORTED,
     })
-    assert len(gen.compile_rows(rows)) == 460   # 246 + slices 0b_37 to 0b_42, rs1, pl1, ul1, lots a4_1 to a4_5, vm1, dr1, rp1 to rp5, smu020
+    assert len(gen.compile_rows(rows)) == 465   # 246 + slices 0b_37 to 0b_42, rs1, pl1, ul1, lots a4_1 to a4_5, vm1, dr1, rp1 to rp5, smu020, ps1
 
 
 # ------------------------------------------------------------------ positive transport
@@ -1071,9 +1071,9 @@ BOOL_GENERIC = [t for t in BOOL_SUPPORTED
                 if t[0] not in PVLAN_ROUTED_PARENTS | PEER_LINK_ROUTED_PARENTS | UPLINK_ROUTED_PARENTS]
 BOOL_GENERIC_IDS = ["%s::%s" % (p.replace("int_", ""), k) for p, k, nvpair in BOOL_GENERIC]
 # IQ1 adds int_vpc_pvlan_host::disable_qos_stats: nine. Slice pl1 adds the two peer-link booleans: eleven. Slice ul1
-# adds the three uplink booleans: fourteen.
-assert len(BOOL_SUPPORTED) - len(BOOL_GENERIC) == 14, (
-    "the nine PVLAN companion, two peer-link and three uplink booleans take their own route")
+# adds the three uplink booleans: fourteen. Slice ps1 adds int_vpc_pvlan_host::enable_pfc and ::enable_qos: sixteen.
+assert len(BOOL_SUPPORTED) - len(BOOL_GENERIC) == 16, (
+    "the eleven PVLAN companion, two peer-link and three uplink booleans take their own route")
 
 
 def test_the_derived_set_is_not_empty_and_covers_the_known_fields():
@@ -1206,7 +1206,8 @@ def test_the_derived_set_is_not_empty_and_covers_the_known_fields():
     # 166 = 163 + enable_vlan_mapping on the three trunk parents (slice vm1).
     # 194 = 166 + the 28 boolean rows of lots rp1 to rp5.
     # 195 = 194 + enable_bfd_interval on int_routed_host (lot smu020_routed_bfd).
-    assert len(BOOL_PASSTHROUGH) == 195
+    # 197 = 195 + enable_pfc and enable_qos on int_vpc_pvlan_host (lot ps1_pvlan_smu_qos).
+    assert len(BOOL_PASSTHROUGH) == 197
 
 
 # ------------------------------------------------------- what the engine emits --
@@ -1666,7 +1667,8 @@ def test_every_registered_string_binding_declares_a_comparison_category():
     # ospfAuthenticationKey on int_l3_port_channel (slice 0b_40). 52 = 51 + QOS_POLICY on int_vpc_peer_link_po (slice pl1).
     # 56 = 52 + QOS_POLICY and the three storm-control percent levels on int_vpc_uplink_access (slice ul1).
     # 59 = 56 + the EIGRP process tag and the two prefix lists on int_l3_port_channel (slice 0b_42).
-    assert len(strings) == 92
+    # 95 = 92 + QUEUING_POLICY on int_port_channel_pvlan_host and QOS_POLICY, QUEUING_POLICY on int_vpc_pvlan_host (lot ps1).
+    assert len(strings) == 95
     assert {b["string_compare"] for b in strings} == {"exact", "casefold", "case_irrelevant", "unverified"}
     assert not [b for b in table.BINDING_TABLE if b["type"] != "string" and "string_compare" in b]
 

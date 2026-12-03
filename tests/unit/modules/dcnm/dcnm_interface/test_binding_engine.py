@@ -568,6 +568,16 @@ L3PO_OSPF_ROWS = {
 # IQ1 (PR725 ingress QoS) adds int_vpc_pvlan_host::qosStatsSuppressed (disable_qos_stats, inferred reset).
 IQ1_ROWS = {("int_vpc_pvlan_host", "qosStatsSuppressed", "disable_qos_stats")}
 
+# Lot ps1_pvlan_smu_qos: the PFC, QoS and queuing companions that only the SMU templates declare on the PVLAN port-channel
+# and vPC parents (inferred resets: the template defaults the native helper already sent in replaced).
+PS1_ROWS = {
+    ("int_port_channel_pvlan_host", "QUEUING_POLICY", "queuing_policy"),
+    ("int_vpc_pvlan_host", "ENABLE_PFC", "enable_pfc"),
+    ("int_vpc_pvlan_host", "ENABLE_QOS", "enable_qos"),
+    ("int_vpc_pvlan_host", "QOS_POLICY", "qos_policy"),
+    ("int_vpc_pvlan_host", "QUEUING_POLICY", "queuing_policy"),
+}
+
 # SMU 017 loopback EIGRP, slice 0b_38.
 LOEIGRP017_ROWS = {
     ("int_loopback", "eigrpIpv6Routing", "enable_eigrp_ipv6_routing"),
@@ -700,7 +710,7 @@ def test_package_provenance_and_size():
         | MACSEC_ROWS | BATCH2_ROWS | VPC_DOT1Q_ROWS | PVLAN_C1_ROWS | IQ1_ROWS | BATCH017_ROWS | LOEIGRP017_ROWS | L3PO017_ROWS
         | L3PO_OSPF_ROWS | RS1_ROWS | PL1_ROWS | UL1_ROWS | L3PO_PIM_ROWS | L3PO_EIGRP_ROWS
         | A4_DISCOVERY_ROWS | A4_DAMPENING_ROWS | A4_LACP_ROWS | A4_STP_ROWS | A4_LINK_ROWS | VM1_ROWS
-        | DR1_ROWS | RP1_ROWS | RP2_ROWS | RP3_ROWS | RP4_ROWS | RP5_ROWS | SMU020_BFD_ROWS
+        | DR1_ROWS | RP1_ROWS | RP2_ROWS | RP3_ROWS | RP4_ROWS | RP5_ROWS | SMU020_BFD_ROWS | PS1_ROWS
     )
     actual_keys = {
         (b["parent_template"], b["parent_nvpair"], b["profile_key"])
@@ -723,8 +733,9 @@ def test_package_provenance_and_size():
     assert len(RP4_ROWS) == 12
     assert len(RP5_ROWS) == 37
     assert len(SMU020_BFD_ROWS) == 4
-    # + 76: lots a4_1 to a4_5; + 9: slices vm1, dr1; + 63: lots rp1 to rp5; + 4: lot smu020_routed_bfd
-    assert len(BINDING_TABLE) == len(actual_keys) == 460
+    assert len(PS1_ROWS) == 5
+    # + 76: lots a4_1 to a4_5; + 9: slices vm1, dr1; + 63: lots rp1 to rp5; + 4: lot smu020_routed_bfd; + 5: lot ps1_pvlan_smu_qos
+    assert len(BINDING_TABLE) == len(actual_keys) == 465
     assert actual_keys == expected_keys
     # The baseline rows must survive verbatim inside the larger table.
     assert BASELINE_ROWS <= actual_keys
@@ -767,8 +778,8 @@ def test_package_provenance_and_size():
 def test_compiler_accepts_exact_committed_binding_set():
     generator = _load_generator()
     rows = generator.compile_rows(_as_slice_rows(BINDING_TABLE))
-    # + 76: lots a4_1 to a4_5; + 9: slices vm1, dr1; + 63: lots rp1 to rp5; + 4: lot smu020_routed_bfd
-    assert len(rows) == 460   # 228 + six int_vpc_dot1q_tunnel rows + eleven PVLAN companion rows + one vPC PVLAN row + 0b_37 to 0b_42, rs1, pl1, ul1, vm1, dr1
+    # + 76: lots a4_1 to a4_5; + 9: slices vm1, dr1; + 63: lots rp1 to rp5; + 4: lot smu020_routed_bfd; + 5: lot ps1_pvlan_smu_qos
+    assert len(rows) == 465   # 228 + six int_vpc_dot1q_tunnel rows + eleven PVLAN companion rows + one vPC PVLAN row + 0b_37 to 0b_42, rs1, pl1, ul1, vm1, dr1
 
 
 def test_compiler_rejects_duplicate_or_missing_binding():
