@@ -448,7 +448,7 @@ options:
               to (read afresh, never converted) - C(int_trunk_host), or C(int_routed_host) only in the
               measured neutral form (no address, VRF, routing, QoS or freeform commands, CDP enabled,
               MTU 9216, speed Auto); any other release stops before the deployment.
-            - Companion fields of mode 'pvlan' on a port-channel (NOT LIVE TESTED). Native, no
+            - Companion fields of mode 'pvlan' on a port-channel. Native, no
               C(patch_version) needed - 'bpdu_guard', 'port_type_fast', 'mtu', 'copy_description',
               'enable_cdp', 'orphan_port', 'duplex', 'disable_lacp_suspend_individual',
               'lacp_port_priority' (1-65535) and 'lacp_rate' (normal, fast); 'bpdu_guard' takes a boolean or 'true', 'false',
@@ -459,8 +459,8 @@ options:
               approved C(patch_version) an explicit 'queuing_policy' is refused before any write, and the module neither sends
               its template default nor clears a value the controller holds. 'merged'
               keeps an omitted field; 'replaced' returns an omitted native field to the template
-              default and withdraws an omitted registered field to its reset (inferred, not measured
-              on this policy), or keeps it when the patch context is not approved. CDP, LLDP and the
+              default and uses a registered field's reset value when its capability is approved;
+              otherwise, it keeps the stored value. CDP, LLDP and the
               LACP priority/rate reach the member through the parent template; 'copy_description'
               copies 'description' to the member. Refused before any write - 'spanning_tree_port_type'
               network/normal while port type fast is true, 'disable_queuing_stats' true without a
@@ -902,7 +902,7 @@ options:
               reads only the interface summary of each peer - the vPC and its port-channels must no longer
               be listed and every member must be listed In-Sync - and does not read the intent or the
               policies again.
-            - Companion fields of C(pvlan) on a vPC, shared by both peers (NOT LIVE TESTED). Native, no
+            - Companion fields of C(pvlan) on a vPC, shared by both peers. Native, no
               C(patch_version) needed - C(bpdu_guard), C(port_type_fast), C(mtu), C(copy_description),
               C(enable_cdp), C(duplex), C(disable_lacp_suspend_individual),
               C(enable_lacp_vpc_convergence), C(lacp_port_priority) and C(lacp_rate). Registered, so they need
@@ -924,7 +924,7 @@ options:
               refused before any write; the stored duplex of the parent and of each child is read back. C(peer1_cmds) and C(peer2_cmds) set the freeform of each
               peer's port-channel under the port-channel freeform rules; a change of the freeform of one
               peer only is refused like any other update that reaches one peer (NOT LIVE TESTED).
-              Ingress QoS on a vPC in mode C(pvlan) (NOT LIVE TESTED) - C(enable_qos), C(qos_policy) and
+              Ingress QoS on a vPC in mode C(pvlan) - C(enable_qos), C(qos_policy) and
               C(disable_qos_stats) follow the regular vPC merged/replaced rule (C(merged) keeps an omitted
               field, also a residual policy when it disables QoS; C(replaced) returns them to false / '' /
               false, only with an approved C(patch_version), and keeps them otherwise), with two deliberate
@@ -941,11 +941,11 @@ options:
               of another field; to proceed, give the correct C(qos_policy), or set C(enable_qos) false
               when disabling QoS is the intent. The module makes neither correction by itself. Both child
               port-channels are expected to carry C(service-policy type qos input <policy>[ no-stats]).
-              The int_vpc_pvlan_host / int_vpc_pvlan_po revision installed on the test ND does not hand
-              these values (nor C(queuing_policy) and C(enable_pfc)) to the children and renders a
-              C(type ENABLE_QOS) literal; on such a revision the deployment is refused before it is sent,
-              and the intent change already written is reported, not rolled back. A live run therefore
-              depends on verifying the installed template revision first.
+              The installed int_vpc_pvlan_host / int_vpc_pvlan_po templates must pass these values,
+              C(queuing_policy) and C(enable_pfc) to both child port-channels, and render
+              C(enable_qos) as a boolean. If a template revision does not meet this contract, NDFC can
+              reject the deployment after the interface intent is saved; the task reports the failure
+              and does not roll the intent back.
             - Mode 'uplink_access' (NOT LIVE TESTED) updates the existing ToR-uplink vPC of a leaf pair
               (policy int_vpc_uplink_access). The ToR pairing creates it, with a port-channel and member
               on each leaf, and owns every other field. The module never creates or deletes it, refuses
