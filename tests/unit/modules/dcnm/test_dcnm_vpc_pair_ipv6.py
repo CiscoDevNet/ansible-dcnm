@@ -35,11 +35,15 @@ class _Fail(Exception):
     pass
 
 
+def _raise_fail(**kwargs):
+    raise _Fail(kwargs.get("msg"))
+
+
 def _instance(ip_sn=None, hn_sn=None):
     """DcnmVpcPair without running __init__ (no controller access)."""
     obj = DcnmVpcPair.__new__(DcnmVpcPair)
     obj.module = Mock()
-    obj.module.fail_json = Mock(side_effect=lambda **kw: (_ for _ in ()).throw(_Fail(kw.get("msg"))))
+    obj.module.fail_json = Mock(side_effect=_raise_fail)
     obj.vpc_pair_info = []
     obj.ip_sn = ip_sn or {}
     obj.hn_sn = hn_sn or {}
@@ -127,7 +131,7 @@ from ansible_collections.cisco.dcnm.plugins.module_utils.network.dcnm import dcn
 
 def _fail_module():
     module = Mock()
-    module.fail_json = Mock(side_effect=lambda **kw: (_ for _ in ()).throw(_Fail(kw.get("msg"))))
+    module.fail_json = Mock(side_effect=_raise_fail)
     return module
 
 

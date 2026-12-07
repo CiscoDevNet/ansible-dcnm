@@ -46,7 +46,7 @@ def _discover(seed_ip, controller_data):
 def test_discover_matches_equivalent_ipv6_notation():
     """An expanded seed IP matches the compressed address returned by the controller."""
     controller_data = [{"ipaddr": "2001:db8:7::161", "serialNumber": "SERIAL1"}]
-    switch, _ = _discover("2001:db8:7:0:0:0:0:161", controller_data)
+    switch = _discover("2001:db8:7:0:0:0:0:161", controller_data)[0]
     assert [sw["serialNumber"] for sw in switch] == ["SERIAL1"]
     assert switch[0]["ipaddr"] == "2001:db8:7::161"
 
@@ -60,12 +60,12 @@ def test_discover_canonicalizes_controller_address_without_changing_response():
 
 
 def test_discover_ipv4_unchanged():
-    switch, _ = _discover("10.1.1.1", [{"ipaddr": "10.1.1.1", "serialNumber": "SERIAL1"}])
+    switch = _discover("10.1.1.1", [{"ipaddr": "10.1.1.1", "serialNumber": "SERIAL1"}])[0]
     assert switch[0]["ipaddr"] == "10.1.1.1"
 
 
 def test_discover_returns_empty_list_when_no_match():
-    switch, _ = _discover("2001:db8:7::162", [{"ipaddr": "2001:db8:7::161", "serialNumber": "SERIAL1"}])
+    switch = _discover("2001:db8:7::162", [{"ipaddr": "2001:db8:7::161", "serialNumber": "SERIAL1"}])[0]
     assert switch == []
 
 
