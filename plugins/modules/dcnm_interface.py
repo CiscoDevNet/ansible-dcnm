@@ -5023,7 +5023,7 @@ class DcnmIntf:
         if speed.lower() == "auto":
             return "auto".capitalize()
         else:
-            comp = re.compile("([0-9]+)([a-zA-Z]+)")
+            comp = re.compile(r"([0-9]+(?:\.[0-9]+)?)([a-zA-Z]+)")
             match = comp.match(speed)
             return str(match.group(1)) + match.group(2).capitalize()
 
