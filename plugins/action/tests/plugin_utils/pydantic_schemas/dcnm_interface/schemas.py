@@ -318,8 +318,8 @@ R2_REGISTERED_BINDINGS = {
     "disable_ip_redirects": ("DISABLE_IP_REDIRECTS", "bool", ("int_l3_port_channel",)),
     # The QoS keys of the peer-link (slice pl1) and ToR-uplink (slice ul1) parents; native on the other profiles
     # (R2_NATIVE_QOS_PARENTS).
-    "enable_qos": ("ENABLE_QOS", "bool", ("int_dot1q_tunnel_host", "int_vpc_peer_link_po", "int_vpc_uplink_access")),
-    "qos_policy": ("QOS_POLICY", "str_fold", ("int_dot1q_tunnel_host", "int_vpc_peer_link_po", "int_vpc_uplink_access")),
+    "enable_qos": ("ENABLE_QOS", "bool", ("int_dot1q_tunnel_host", "int_vpc_peer_link_po", "int_vpc_pvlan_host", "int_vpc_uplink_access")),
+    "qos_policy": ("QOS_POLICY", "str_fold", ("int_dot1q_tunnel_host", "int_vpc_peer_link_po", "int_vpc_pvlan_host", "int_vpc_uplink_access")),
     # Lot rp4: priority flow control and the Ethernet dot1q-tunnel queuing policy; native and not checked on the
     # Ethernet, port-channel and vPC profiles that already carry them (R2_NATIVE_ELSEWHERE_KEYS).
     "enable_pfc": ("ENABLE_PFC", "bool", (
@@ -329,9 +329,10 @@ R2_REGISTERED_BINDINGS = {
         "int_routed_host",
         "int_vpc_access_host",
         "int_vpc_dot1q_tunnel",
+        "int_vpc_pvlan_host",
         "int_vpc_trunk_host",
     )),
-    "queuing_policy": ("QUEUING_POLICY", "str_fold", ("int_dot1q_tunnel_host",)),
+    "queuing_policy": ("QUEUING_POLICY", "str_fold", ("int_dot1q_tunnel_host", "int_port_channel_pvlan_host", "int_vpc_pvlan_host")),
     # Lot rp5: NetFlow. enable_netflow and netflow_monitor are native and not checked on the SVI and FEX profiles
     # (R2_NATIVE_ELSEWHERE_KEYS).
     "enable_netflow": ("ENABLE_NETFLOW", "bool", (
@@ -517,7 +518,7 @@ R2_PVLAN_KINDS = {
 
 # Parents whose module payload carries ENABLE_QOS and QOS_POLICY natively (not registry rows): the eth trunk, access
 # and routed payloads, dcnm_intf_set_qos_nv_pairs for pc trunk, access, l3 and dot1q, the vpc trunk, access and dot1q
-# payload, and the PVLAN companions of int_pvlan_host and int_vpc_pvlan_host. The regular payload builders send a policy
+# payload, and the PVLAN companions of int_pvlan_host. The regular payload builders send a policy
 # name only with enable_qos true in the same item; otherwise they send QOS_POLICY "".
 R2_NATIVE_QOS_PARENTS = frozenset((
     "int_access_host",
@@ -530,7 +531,6 @@ R2_NATIVE_QOS_PARENTS = frozenset((
     "int_trunk_host",
     "int_vpc_access_host",
     "int_vpc_dot1q_tunnel",
-    "int_vpc_pvlan_host",
     "int_vpc_trunk_host",
 ))
 R2_NATIVE_QOS_KEYS = ("enable_qos", "qos_policy")
@@ -581,6 +581,22 @@ R2_NATIVE_CDP_PARENTS = frozenset((
 
 R2_NVPAIR_KIND = dict((nv, kind) for nv, kind, _parents in R2_REGISTERED_BINDINGS.values())
 R2_NVPAIR_KIND.update(R2_PVLAN_KINDS)
+
+# These PVLAN bindings compare policy names exactly; other parents retain their comparison rules.
+R2_PARENT_NVPAIR_KIND = {
+    ("int_port_channel_pvlan_host", "QUEUING_POLICY"): "str_exact",
+    ("int_vpc_pvlan_host", "QOS_POLICY"): "str_exact",
+    ("int_vpc_pvlan_host", "QUEUING_POLICY"): "str_exact",
+}
+
+
+def r2_nvpair_kind(parent, nvpair):
+    return R2_PARENT_NVPAIR_KIND.get((parent, nvpair), R2_NVPAIR_KIND.get(nvpair))
+
+
+def r2_parent_dependent_nvpairs(parent, nvpairs):
+    """The nvPairs in `nvpairs` that `parent` compares by its own rule, so their readback must carry that template."""
+    return sorted(nvpair for nvpair in nvpairs if (parent, nvpair) in R2_PARENT_NVPAIR_KIND)
 
 
 def r2_is_sensitive(nvpair):
@@ -768,12 +784,12 @@ def _r2_members(text):
     return ",".join(sorted(set(_r2_member(x) for x in str(text).split(",") if x.strip())))
 
 
-def r2_normalize(nvpair, value):
+def r2_normalize(nvpair, value, parent=None):
     """The comparison form of one nvPair value, applied identically to the expected data and to the readback."""
     if value is None:
         return None
     value = _r2_native(value)
-    kind = R2_NVPAIR_KIND.get(nvpair)
+    kind = r2_nvpair_kind(parent, nvpair)
     if kind is None or not isinstance(value, str):
         return value
     s = value.strip()
@@ -911,12 +927,13 @@ class DcnmInterfaceQuerySchema(BaseModel):
 
         @model_validator(mode="before")
         @classmethod
-        def r2_normalize_values(cls, data):
+        def r2_normalize_values(cls, data, info):
             """Native values become nvPair strings, and registered / PVLAN nvPairs take their comparison form (r2_normalize)
             -- identically for the expected data and the readback. Declared fields keep their own validators below."""
             if not isinstance(data, dict):
                 return data
-            return dict((k, r2_normalize(k, v)) for k, v in data.items())
+            parent = (info.context or {}).get("parent")
+            return dict((k, r2_normalize(k, v, parent)) for k, v in data.items())
 
         ACCESS_VLAN: Optional[str] = None
         aclFilter: Optional[str] = None
@@ -1126,6 +1143,21 @@ class DcnmInterfaceQuerySchema(BaseModel):
         interfaces: List["DcnmInterfaceQuerySchema.Interface"]
         policy: Optional[str] = None
 
+        @model_validator(mode="before")
+        @classmethod
+        def normalize_parent_nvpairs(cls, data):
+            """Give each nvPair model its template without changing the caller's data."""
+            if not isinstance(data, dict) or not isinstance(data.get("interfaces"), list):
+                return data
+            interfaces = []
+            for interface in data["interfaces"]:
+                if isinstance(interface, dict) and isinstance(interface.get("nvPairs"), dict):
+                    interface = dict(interface)
+                    interface["nvPairs"] = DcnmInterfaceQuerySchema.NvPairs.model_validate(
+                        interface["nvPairs"], context={"parent": data.get("policy")})
+                interfaces.append(interface)
+            return dict(data, interfaces=interfaces)
+
     failed: Optional[bool] = False
     response: Optional[List["DcnmInterfaceQuerySchema.InterfacePolicy"]] = None
 
@@ -1287,7 +1319,8 @@ class DcnmInterfaceQuerySchema(BaseModel):
             interface_dict = {}
             interface_dict["interfaces"] = []
 
-            # Don't include policy in comparison
+            # The template selects comparison rules; compare_interfaces ignores it as a field.
+            interface_dict["policy"] = r2_expected_parent(interface)
 
             intf_dict = {}
             # Map base interface fields
@@ -1435,7 +1468,7 @@ class DcnmInterfaceQuerySchema(BaseModel):
             parent = r2_expected_parent(interface)
             reg_profile, alias_problems = r2_apply_ospf_aliases(parent, profile)
             problems.extend("%s: %s" % (expanded_name, m) for m in alias_problems)
-            if parent in R2_NATIVE_QOS_PARENTS:
+            if parent in R2_NATIVE_QOS_PARENTS or parent in R2_NATIVE_QOS_STORED_ENABLE_PARENTS:
                 problems.extend("%s: %s" % (expanded_name, m) for m in r2_native_qos(parent, profile, intf_dict["nvPairs"]))
             if parent in R2_NATIVE_CDP_PARENTS and profile.get("enable_cdp") is not None:
                 intf_dict["nvPairs"]["CDP_ENABLE"] = r2_wire(None, "CDP_ENABLE", "bool", profile["enable_cdp"])

@@ -10,7 +10,8 @@ from ansible.plugins.action import ActionBase
 from ansible.module_utils.common.text.converters import to_native
 import re
 from ..plugin_utils.tools import load_yaml_file, process_deepdiff
-from ..plugin_utils.pydantic_schemas.dcnm_interface.schemas import DcnmInterfaceQuerySchema, R2_REDACTED, r2_is_sensitive, r2_redact
+from ..plugin_utils.pydantic_schemas.dcnm_interface.schemas import (
+    DcnmInterfaceQuerySchema, R2_REDACTED, r2_is_sensitive, r2_parent_dependent_nvpairs, r2_redact)
 
 try:
     from deepdiff import DeepDiff
@@ -108,6 +109,9 @@ class ActionModule(ActionBase):
         When the readback holds several entries for one identity, EVERY entry must hold the requested values: the verdict
         never depends on which entry comes first. Identical entries, or entries that differ only in nvPairs the test did
         not request, still pass.
+        Some nvPairs are compared by a rule that depends on the template (r2_parent_dependent_nvpairs). When the test
+        requests one, each readback entry must carry the expected template in `policy`; an entry with a missing or
+        different template is a difference, because its values were normalized by another template's rule.
         Returns {} when everything requested matches.
         """
         differences = {}
@@ -119,7 +123,7 @@ class ActionModule(ActionBase):
         actual = {}
         for policy in ndfc_data.get("response") or []:
             for interface in policy.get("interfaces") or []:
-                actual.setdefault(self._interface_key(interface), []).append(interface.get("nvPairs") or {})
+                actual.setdefault(self._interface_key(interface), []).append((policy.get("policy"), interface.get("nvPairs") or {}))
         for policy in expected_data.get("response") or []:
             for interface in policy.get("interfaces") or []:
                 key = self._interface_key(interface)
@@ -128,7 +132,14 @@ class ActionModule(ActionBase):
                     differences[label] = "interface not found in the readback"
                     continue
                 want = dict((k, v) for k, v in (interface.get("nvPairs") or {}).items() if k not in ignore_fields)
-                found = [self._entry_differences(want, nvpairs, ignore_fields) for nvpairs in actual[key]]
+                parent = policy.get("policy")
+                dependent = r2_parent_dependent_nvpairs(parent, want)
+                found = []
+                for actual_parent, nvpairs in actual[key]:
+                    entry = self._entry_differences(want, nvpairs, ignore_fields)
+                    if dependent and actual_parent != parent:
+                        self._template_mismatch(entry, parent, actual_parent, dependent)
+                    found.append(entry)
                 if len(found) == 1:
                     if found[0]:
                         differences[label] = found[0]
@@ -160,6 +171,16 @@ class ActionModule(ActionBase):
         for other in set(diff) - set(("dictionary_item_removed", "values_changed", "type_changes")):
             entry.setdefault("other", []).append(other)
         return entry
+
+    @staticmethod
+    def _template_mismatch(entry, parent, actual_parent, dependent):
+        """Record that `dependent` nvPairs could not be compared, and drop their values compared under another rule."""
+        different = entry.get("different", {})
+        for nvpair in dependent:
+            different.pop(nvpair, None)
+        if not different:
+            entry.pop("different", None)
+        entry["policy"] = {"expected": parent, "actual": actual_parent, "not_compared": dependent}
 
     @staticmethod
     def _path_key(path):
