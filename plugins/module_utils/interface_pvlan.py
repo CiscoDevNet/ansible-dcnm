@@ -31,6 +31,7 @@ from ansible_collections.cisco.dcnm.plugins.module_utils.gie_engine import (
     GIE_WITHDRAW_NONE,
     GIE_WITHDRAW_RESET,
     GieBindingError,
+    gie_binding_applicable,
     gie_contribute_nvpairs,
     gie_validate_binding_value,
     gie_withdrawal_action,
@@ -417,6 +418,34 @@ def registry_companion_errors(policy, profile):
         except GieBindingError as exc:
             errors.append(str(exc))
     return errors
+
+
+# Registry companions that only the SMU templates declare (source lot ps1 in tools/registry/slices/registry_slice_pvlan.yaml):
+# the stock ND 4.2/4.3 port-channel and vPC PVLAN parents do not declare these nvPairs. Their template default belongs to the
+# explicit full set of the parent only where the binding is applicable (gie_binding_applicable: the NDFC floor and an approved
+# patch_version); elsewhere the nvPair is left out, unless HAVE holds it (the controller's template declares it, and
+# registry_companions() keeps that value). An explicit value of one of them goes through gie_contribute_nvpairs like every registry
+# companion, so it is refused before any write when the caller's context cannot carry it.
+SMU_DECLARED_COMPANIONS = {
+    "int_port_channel_pvlan_host": ("queuing_policy",),
+    "int_vpc_pvlan_host": ("enable_pfc", "enable_qos", "qos_policy", "queuing_policy"),
+}
+# Name form of the policy companions above, checked on the raw input as before they moved to the registry (the engine checks the type).
+PO_SMU_POLICY_FORMS = (("queuing_policy", "QUEUING_POLICY", "policy"),)
+VPC_SMU_POLICY_FORMS = (("qos_policy", "QOS_POLICY", "policy"), ("queuing_policy", "QUEUING_POLICY", "policy"))
+
+
+def drop_inapplicable_declarations(nv, policy, ndfc_version=None, patch_version=None, have_nv=None):
+    """Remove from `nv` the template default of every SMU_DECLARED_COMPANIONS binding of `policy` that is not applicable in the
+    caller's context and that HAVE does not hold. The caller then adds the registry companions (explicit value, or HAVE)."""
+    for key in SMU_DECLARED_COMPANIONS.get(policy, ()):
+        if gie_binding_applicable(policy, key, ndfc_version, patch_version):
+            continue
+        nvp = resolve_binding(policy, key)["parent_nvpair"]
+        if isinstance(have_nv, dict) and nvp in have_nv:
+            continue
+        nv.pop(nvp, None)
+    return nv
 
 
 def registry_companions(state, policy, raw, have_nv, ndfc_version=None, patch_version=None):
@@ -1840,7 +1869,6 @@ PO_NATIVE_COMPANIONS = (
     ("enable_cdp", "CDP_ENABLE", "bool"),
     ("orphan_port", "ENABLE_ORPHAN_PORT", "bool"),
     ("duplex", "PORT_DUPLEX_MODE", "duplex"),
-    ("queuing_policy", "QUEUING_POLICY", "policy"),
     ("disable_lacp_suspend_individual", "DISABLE_LACP_SUSPEND", "bool"),
     ("lacp_port_priority", "LACP_PORT_PRIO", "lacp_prio"),
     ("lacp_rate", "LACP_RATE", "lacp_rate"),
@@ -2047,7 +2075,7 @@ def po_not_implemented(profile):
             reasons.append("description must be a single-line string of 1-254 characters")
     if "admin_state" in profile and profile["admin_state"] is not None and not isinstance(profile["admin_state"], bool):
         reasons.append("admin_state must be a boolean")
-    reasons += native_companion_errors(profile, PO_NATIVE_COMPANIONS)
+    reasons += native_companion_errors(profile, PO_NATIVE_COMPANIONS + PO_SMU_POLICY_FORMS)
     if profile.get("cmds") is not None:
         reasons += po_freeform_errors("cmds", profile["cmds"])
     reasons += registry_companion_errors(PO_HOST_POLICY, profile)
@@ -2239,7 +2267,9 @@ def reconcile_po(state, raw, ifname, have_policy, have_nv, ndfc_version=None, pa
     {nv, update, creates, changed, blocked, new_secondaries, members}.
 
     The native companions (PO_NATIVE_COMPANIONS) follow the same merged/replaced rule as the other scalars; the
-    registry companions follow registry_companions() (ndfc_version/patch_version are used for them only).
+    registry companions follow registry_companions() (ndfc_version/patch_version are used for them only). The template
+    default of an SMU-declared companion (SMU_DECLARED_COMPANIONS: QUEUING_POLICY) is part of the payload only where its
+    binding is applicable or HAVE holds it (drop_inapplicable_declarations).
 
       * HAVE absent (have_policy None) -> creation with the explicit payload (members required; the active list required
         except in host mode, where an omitted or empty association creates the port-channel with both lists '' for a
@@ -2263,7 +2293,7 @@ def reconcile_po(state, raw, ifname, have_policy, have_nv, ndfc_version=None, pa
             out["blocked"].append("%s is required to create a port-channel in pvlan_mode %s" % (field, mode))
         if out["blocked"]:
             return out
-        nv = po_host_nvpairs(raw, ifname)
+        nv = drop_inapplicable_declarations(po_host_nvpairs(raw, ifname), PO_HOST_POLICY, ndfc_version, patch_version)
         reg_values, reg_blocked = registry_companions(state, PO_HOST_POLICY, raw, None, ndfc_version, patch_version)
         nv.update(reg_values)
         out["blocked"] += reg_blocked + companion_state_problems(nv, raw)
@@ -2349,6 +2379,7 @@ def reconcile_po(state, raw, ifname, have_policy, have_nv, ndfc_version=None, pa
         nv = po_host_nvpairs(raw, have_nv.get("PO_ID", ifname), members=members_text)
         if "PTP" in have_nv and str(have_nv["PTP"]).strip().lower() in ("true", "false"):
             nv["PTP"] = have_nv["PTP"]
+    drop_inapplicable_declarations(nv, PO_HOST_POLICY, ndfc_version, patch_version, have_nv)
     reg_values, reg_blocked = registry_companions(state, PO_HOST_POLICY, raw, have_nv, ndfc_version, patch_version)
     nv.update(reg_values)
     out["blocked"] += reg_blocked + companion_state_problems(nv, raw, have_nv)
@@ -3444,8 +3475,6 @@ VPC_NATIVE_COMPANIONS = (
     ("copy_description", "COPY_DESC", "bool"),
     ("enable_cdp", "CDP_ENABLE", "bool"),
     ("duplex", "PORT_DUPLEX_MODE", "duplex"),
-    ("enable_pfc", "ENABLE_PFC", "bool"),
-    ("queuing_policy", "QUEUING_POLICY", "policy"),
     ("disable_lacp_suspend_individual", "DISABLE_LACP_SUSPEND", "bool"),
     ("enable_lacp_vpc_convergence", "ENABLE_LACP_VPC_CONV", "bool"),
     ("lacp_port_priority", "LACP_PORT_PRIO", "lacp_prio"),
@@ -3453,13 +3482,11 @@ VPC_NATIVE_COMPANIONS = (
     # RC1: SPEED, shared by both peers (HOST 472-499 support check on each peer's port-channel, 640/670 handed to each child, 702-706 /
     # 792-796 inherited by every member; POVPC 258-269 render).
     ("speed", "SPEED", "speed"),
-    # Ingress QoS, the regular vPC public keys (enable_qos bool, qos_policy one policy-map name). Handed to both children by the
-    # CORRECTED parent (qosPolicy/queuingPolicy locals, the reference int_vpc_trunk_host and every reference set) and
-    # rendered by the corrected child as `service-policy type qos input <policy>[ no-stats]`. The revision INSTALLED on the test ND does
-    # neither (QVPC analysis): the gate then refuses, it never models the defect as success.
-    ("enable_qos", "ENABLE_QOS", "bool"),
-    ("qos_policy", "QOS_POLICY", "policy"),
 )
+# PFC, ingress QoS and queuing of the vPC parent (enable_pfc, enable_qos, qos_policy, queuing_policy, the regular vPC public keys) are
+# registry companions (source lot ps1): handed to both children by the CORRECTED parent (qosPolicy/queuingPolicy locals, the reference
+# int_vpc_trunk_host and every reference set) and rendered by the corrected child as `service-policy type qos input <policy>[ no-stats]`.
+# The revision INSTALLED on the test ND does neither (QVPC analysis): the gate then refuses, it never models the defect as success.
 # Registry companions of the vPC parent (lldp x2, spanning_tree_port_type, disable_queuing_stats, acl_filter).
 VPC_REGISTRY_KEYS = frozenset(registered_profile_keys(VPC_HOST_POLICY))
 VPC_PROFILE_KEYS = frozenset((
@@ -3603,7 +3630,7 @@ def vpc_not_implemented(profile, ifname):
         reasons.append("pc_mode must be one of: %s" % ", ".join(PO_PC_MODES))
     if "admin_state" in profile and profile["admin_state"] is not None and not isinstance(profile["admin_state"], bool):
         reasons.append("admin_state must be a boolean")
-    reasons += native_companion_errors(profile, VPC_NATIVE_COMPANIONS)
+    reasons += native_companion_errors(profile, VPC_NATIVE_COMPANIONS + VPC_SMU_POLICY_FORMS)
     reasons += registry_companion_errors(VPC_HOST_POLICY, profile)
     return reasons
 
@@ -3751,7 +3778,9 @@ def reconcile_vpc(state, raw, ifname, legs, have_policy, have_nv, ndfc_version=N
     """Decision for ONE vPC PVLAN WANT against its HAVE: {nv, update, creates, changed, blocked, members, ask_legs, new_secondaries}.
 
     Native companions (VPC_NATIVE_COMPANIONS, shared by both peers) follow the merged/replaced rule of the other shared
-    scalars; registry companions follow registry_companions() (ndfc_version/patch_version are used for them only).
+    scalars; registry companions follow registry_companions() (ndfc_version/patch_version are used for them only). The
+    template default of an SMU-declared companion (SMU_DECLARED_COMPANIONS: ENABLE_PFC, ENABLE_QOS, QOS_POLICY, QUEUING_POLICY) is
+    part of the payload only where its binding is applicable or HAVE holds it (drop_inapplicable_declarations).
 
       * HAVE absent -> creation with the explicit payload (one or more members per peer required; the submode's list required except
         in host mode, where an omitted or empty association creates the vPC with both lists '', MODE_ONLY_CREATE_MODES);
@@ -3779,7 +3808,7 @@ def reconcile_vpc(state, raw, ifname, legs, have_policy, have_nv, ndfc_version=N
             out["blocked"].append("%s is required to create a vPC in pvlan_mode %s" % (field, mode))
         if out["blocked"]:
             return out
-        nv = vpc_host_nvpairs(raw, ifname, legs)
+        nv = drop_inapplicable_declarations(vpc_host_nvpairs(raw, ifname, legs), VPC_HOST_POLICY, ndfc_version, patch_version)
         reg_values, reg_blocked = registry_companions(state, VPC_HOST_POLICY, raw, None, ndfc_version, patch_version)
         nv.update(reg_values)
         out["blocked"] += reg_blocked + companion_state_problems(nv, raw)
@@ -3900,6 +3929,7 @@ def reconcile_vpc(state, raw, ifname, legs, have_policy, have_nv, ndfc_version=N
                 nv[key] = have_nv[key]
         if "PTP" in have_nv and str(have_nv["PTP"]).strip().lower() in ("true", "false"):
             nv["PTP"] = have_nv["PTP"]
+    drop_inapplicable_declarations(nv, VPC_HOST_POLICY, ndfc_version, patch_version, have_nv)
     reg_values, reg_blocked = registry_companions(state, VPC_HOST_POLICY, raw, have_nv, ndfc_version, patch_version)
     nv.update(reg_values)
     out["blocked"] += reg_blocked + companion_state_problems(nv, raw, have_nv)

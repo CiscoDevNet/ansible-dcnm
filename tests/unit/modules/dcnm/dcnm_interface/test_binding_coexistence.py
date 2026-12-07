@@ -93,8 +93,10 @@ UNION_RESET_TOTAL = 74
 # (DOT1Q_PO_MEASURED_ADDITIONS): 286 + 5 = 291. Routed port-channel policy statistics and Ethernet dot1q-tunnel QoS
 # and PFC rows measured the same way (QOS_PFC_MEASURED_ADDITIONS): 291 + 4 = 295. Routed port-channel PFC measured the
 # same way (L3PO_PFC_MEASURED_ADDITIONS): 295 + 1 = 296. Routed Ethernet BFD interval gate on SMU 020, whose "false" was
-# measured live by a direct request (SMU020_BFD_MEASURED_ADDITIONS): 296 + 1 = 297.
-CANDIDATE_RESET_TOTAL = 297
+# measured live by a direct request (SMU020_BFD_MEASURED_ADDITIONS): 296 + 1 = 297. PVLAN port-channel and vPC PFC, QoS
+# and queuing rows that only the SMU templates declare (PS1_ADDITIONS, lot ps1_pvlan_smu_qos), the template defaults the
+# native helper already sent in replaced, not measured: 297 + 5 = 302.
+CANDIDATE_RESET_TOTAL = 302
 
 # The additions this candidate is allowed to carry, and nothing else: four
 # `int_routed_host` and four `int_subif` rows, plus two `int_loopback` and four
@@ -655,6 +657,17 @@ SMU020_BFD_MEASURED_ADDITIONS = (
 )
 SMU020_BFD_MEASURED_IDENTITIES = frozenset((p, nv) for p, nv, _k, _r in SMU020_BFD_MEASURED_ADDITIONS)
 
+# PFC, QoS and queuing of the PVLAN port-channel and vPC parents, declared by the SMU templates only (lot ps1_pvlan_smu_qos).
+# The resets are the template defaults the native helper sent in replaced before the move to the registry; not measured.
+PS1_ADDITIONS = (
+    ("int_port_channel_pvlan_host", "QUEUING_POLICY", "queuing_policy", ""),
+    ("int_vpc_pvlan_host", "ENABLE_PFC", "enable_pfc", "false"),
+    ("int_vpc_pvlan_host", "ENABLE_QOS", "enable_qos", "false"),
+    ("int_vpc_pvlan_host", "QOS_POLICY", "qos_policy", ""),
+    ("int_vpc_pvlan_host", "QUEUING_POLICY", "queuing_policy", ""),
+)
+PS1_IDENTITIES = frozenset((p, nv) for p, nv, _k, _r in PS1_ADDITIONS)
+
 # Every addition this checkout carries over the published 74, by lot. The dampening lot is
 # included in the SET arithmetic -- it is registered, so it must be accounted for -- while its
 # controller-only evidence status is recorded above and asserted in its own grouped test.
@@ -665,7 +678,7 @@ ALL_ADDITIONS = (CANDIDATE_ADDITIONS + EIGRP_ADDITIONS + MACSEC_ADDITIONS
                  + LOEIGRP017_ADDITIONS + L3PO017_ADDITIONS + L3PO_OSPF_ADDITIONS + RS1_ADDITIONS + PL1_ADDITIONS
                  + UL1_ADDITIONS + L3PO_PIM_ADDITIONS + L3PO_EIGRP_ADDITIONS + L3PO_MEASURED_ADDITIONS
                  + TRUNK_STP_MEASURED_ADDITIONS + DOT1Q_PO_MEASURED_ADDITIONS + QOS_PFC_MEASURED_ADDITIONS
-                 + L3PO_PFC_MEASURED_ADDITIONS + SMU020_BFD_MEASURED_ADDITIONS)
+                 + L3PO_PFC_MEASURED_ADDITIONS + SMU020_BFD_MEASURED_ADDITIONS + PS1_ADDITIONS)
 ALL_ADDED_IDENTITIES = (CANDIDATE_IDENTITIES | EIGRP_IDENTITIES | MACSEC_IDENTITIES
                         | DAMPENING_EXPERIMENTAL_IDENTITIES | PIMACL_IDENTITIES
                         | VPC13_IDENTITIES | HSRP3_IDENTITIES | VPC_DOT1Q6_IDENTITIES
@@ -674,7 +687,7 @@ ALL_ADDED_IDENTITIES = (CANDIDATE_IDENTITIES | EIGRP_IDENTITIES | MACSEC_IDENTIT
                         | PL1_IDENTITIES | UL1_IDENTITIES | L3PO_PIM_IDENTITIES | L3PO_EIGRP_IDENTITIES
                         | L3PO_MEASURED_IDENTITIES | TRUNK_STP_MEASURED_IDENTITIES | DOT1Q_PO_MEASURED_IDENTITIES
                         | QOS_PFC_MEASURED_IDENTITIES | L3PO_PFC_MEASURED_IDENTITIES
-                        | SMU020_BFD_MEASURED_IDENTITIES)
+                        | SMU020_BFD_MEASURED_IDENTITIES | PS1_IDENTITIES)
 
 
 def _rows():
@@ -845,9 +858,10 @@ def test_the_registered_reset_total_is_the_previous_seventy_plus_these_four():
     # + 4 measured QoS and PFC rows (QOS_PFC_MEASURED_ADDITIONS) = 221, and 74 + 221 = 295.
     # + 1 measured routed port-channel PFC row (L3PO_PFC_MEASURED_ADDITIONS) = 222, and 74 + 222 = 296.
     # + 1 SMU 020 routed Ethernet BFD interval gate (SMU020_BFD_MEASURED_ADDITIONS) = 223, and 74 + 223 = 297.
+    # + 5 PVLAN SMU-declared PFC, QoS and queuing rows (PS1_ADDITIONS) = 228, and 74 + 228 = 302.
     assert len(ALL_ADDED_IDENTITIES) == (54 + 35 + 4 + 7 + 10 + 13 + 3 + 6 + 1 + 11 + 1 + 5 + 5 + 1 + 16 + 1 + 2 + 12 + 2
-                                         + 10 + 9 + 4 + 5 + 4 + 1 + 1) == len(ALL_ADDITIONS), (
-        "the lots together declare %d additions over %d distinct identities; expected 223"
+                                         + 10 + 9 + 4 + 5 + 4 + 1 + 1 + 5) == len(ALL_ADDITIONS), (
+        "the lots together declare %d additions over %d distinct identities; expected 228"
         % (len(ALL_ADDITIONS), len(ALL_ADDED_IDENTITIES)))
 
     # NEGATIVE CONTROL: the withheld EIGRP identities must still carry NO reset. Without
@@ -981,7 +995,10 @@ def test_the_registered_reset_total_is_the_previous_seventy_plus_these_four():
               ("routed port-channel PFC measured withdrawal", set(L3PO_PFC_MEASURED_IDENTITIES), 1),
               # routed Ethernet BFD interval gate on SMU 020, "false" measured live by a direct request; the module's
               # explicit disable and the automatic reset on omission are NOT tested live
-              ("SMU 020 routed BFD interval measured withdrawal", set(SMU020_BFD_MEASURED_IDENTITIES), 1))
+              ("SMU 020 routed BFD interval measured withdrawal", set(SMU020_BFD_MEASURED_IDENTITIES), 1),
+              # PVLAN port-channel and vPC PFC, QoS and queuing, declared by the SMU templates only; resets inferred from
+              # the template defaults the native helper already sent, NOT measured live
+              ("PVLAN SMU-declared PFC, QoS and queuing", set(PS1_IDENTITIES), 5))
     for name, group, expected in groups:
         assert len(group) == expected, (
             "%s declares %d identities, expected %d" % (name, len(group), expected))
@@ -996,13 +1013,14 @@ def test_the_registered_reset_total_is_the_previous_seventy_plus_these_four():
              | BATCH017_IDENTITIES | LOEIGRP017_IDENTITIES | L3PO017_IDENTITIES | L3PO_OSPF_IDENTITIES | RS1_IDENTITIES
              | PL1_IDENTITIES | UL1_IDENTITIES | L3PO_PIM_IDENTITIES | L3PO_EIGRP_IDENTITIES
              | L3PO_MEASURED_IDENTITIES | TRUNK_STP_MEASURED_IDENTITIES | DOT1Q_PO_MEASURED_IDENTITIES
-             | QOS_PFC_MEASURED_IDENTITIES | L3PO_PFC_MEASURED_IDENTITIES | SMU020_BFD_MEASURED_IDENTITIES)
+             | QOS_PFC_MEASURED_IDENTITIES | L3PO_PFC_MEASURED_IDENTITIES | SMU020_BFD_MEASURED_IDENTITIES
+             | PS1_IDENTITIES)
     assert union == set(ALL_ADDED_IDENTITIES), (
         "the named campaign groups are not exactly the declared additions.\n"
         "  in a group but not declared: %s\n  declared but in no group: %s"
         % (sorted(union - set(ALL_ADDED_IDENTITIES)),
            sorted(set(ALL_ADDED_IDENTITIES) - union)))
-    assert len(union) == 223, (
+    assert len(union) == 228, (
         "the named groups cover %d identities; the delta over the published 74 is "
         "14 base88 + 30 OSPF-ALL + 10 BFD-ALL + 35 EIGRP + 4 MACsec + 7 dampening "
         "+ 10 PIM/ACL + 13 vPC + 3 HSRP/IPv4 + 6 vPC dot1q-tunnel + 1 PVLAN + 11 PVLAN companions + 1 IQ1 "
@@ -1010,7 +1028,8 @@ def test_the_registered_reset_total_is_the_previous_seventy_plus_these_four():
         "+ 16 routed port-channel OSPF + 1 trunk port-channel reset-skip + 2 peer-link + 12 uplink "
         "+ 2 routed port-channel PIM + 10 routed port-channel EIGRP + 9 routed port-channel measured "
         "+ 4 trunk spanning-tree measured + 5 dot1q-tunnel port-channel measured + 4 QoS and PFC measured "
-        "+ 1 routed port-channel PFC measured + 1 SMU 020 routed BFD interval measured = 223, and 74 + 223 = 297"
+        "+ 1 routed port-channel PFC measured + 1 SMU 020 routed BFD interval measured "
+        "+ 5 PVLAN SMU-declared PFC, QoS and queuing = 228, and 74 + 228 = 302"
         % len(union))
 
 

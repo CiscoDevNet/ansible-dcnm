@@ -91,6 +91,8 @@ def test_each_parent_registers_exactly_its_a0_registry_rows_with_the_sibling_con
             "disable_lldp_receive": ("lldpReceive", "boolean", "false"),
             "spanning_tree_port_type": ("spanningTreePortType", "enum", "no"),
             "disable_queuing_stats": ("queuingStats", "boolean", "false"),
+            # Lot ps1_pvlan_smu_qos: declared by the SMU templates only (reset: the template default the native helper sent).
+            "queuing_policy": ("QUEUING_POLICY", "string", ""),
         },
         P.VPC_HOST_POLICY: {
             "disable_lldp_transmit": ("lldpTransmit", "boolean", "false"),
@@ -100,6 +102,11 @@ def test_each_parent_registers_exactly_its_a0_registry_rows_with_the_sibling_con
             "acl_filter": ("aclFilter", "string", ""),
             # The sibling vPC parents' disable_qos_stats (reset inferred on the PVLAN parent)
             "disable_qos_stats": ("qosStatsSuppressed", "boolean", "false"),
+            # Lot ps1_pvlan_smu_qos: declared by the SMU templates only (resets: the template defaults the native helper sent).
+            "enable_pfc": ("ENABLE_PFC", "boolean", "false"),
+            "enable_qos": ("ENABLE_QOS", "boolean", "false"),
+            "qos_policy": ("QOS_POLICY", "string", ""),
+            "queuing_policy": ("QUEUING_POLICY", "string", ""),
         },
     }
     from ansible_collections.cisco.dcnm.plugins.module_utils.gie_binding_table import resolve_binding
@@ -110,7 +117,7 @@ def test_each_parent_registers_exactly_its_a0_registry_rows_with_the_sibling_con
             b = resolve_binding(policy, key)
             assert (b["parent_nvpair"], b["type"], b["reset_wire"], b["min_ndfc_version"]) == (nvp, typ, reset, "12.6.0.267")
             assert b["mechanism"] == "passthrough" and b["no_log"] is False
-    # Ingress QoS of the vPC is public now (native enable_qos/qos_policy + the registry disable_qos_stats); the port-channel
+    # Ingress QoS of the vPC is public now (registry enable_qos/qos_policy/disable_qos_stats, lots iq1 and ps1); the port-channel
     # PVLAN parent still has none (its template declares no ingress QoS).
     assert "disable_qos_stats" in registered_profile_keys(P.VPC_HOST_POLICY)
     assert set(("enable_qos", "qos_policy")) <= P.VPC_PROFILE_KEYS
@@ -129,12 +136,11 @@ def test_allowlists_carry_the_native_and_registry_companions_and_nothing_deferre
         "enable_cdp",
         "orphan_port",
         "duplex",
-        "queuing_policy",
         "disable_lacp_suspend_individual",
         "lacp_port_priority",
         "lacp_rate",
         "speed",  # RC1
-    }
+    }  # queuing_policy moved to the registry (lot ps1_pvlan_smu_qos)
     assert vpc_native == {
         "bpdu_guard",
         "port_type_fast",
@@ -142,16 +148,12 @@ def test_allowlists_carry_the_native_and_registry_companions_and_nothing_deferre
         "copy_description",
         "enable_cdp",
         "duplex",
-        "enable_pfc",
-        "queuing_policy",
         "disable_lacp_suspend_individual",
         "enable_lacp_vpc_convergence",
         "lacp_port_priority",
         "lacp_rate",
         "speed",  # RC1
-        "enable_qos",  # ingress QoS
-        "qos_policy",  # ingress QoS
-    }
+    }  # enable_pfc, queuing_policy, enable_qos and qos_policy moved to the registry (lot ps1_pvlan_smu_qos)
     assert po_native | P.PO_REGISTRY_KEYS <= P.PO_PROFILE_KEYS and vpc_native | P.VPC_REGISTRY_KEYS <= P.VPC_PROFILE_KEYS
     # RC1: speed (both parents), cmds (port-channel) and peer1_cmds/peer2_cmds (vPC) are modeled now; QoS of the parents stays deferred.
     assert "cmds" in P.PO_PROFILE_KEYS and "cmds" not in P.VPC_PROFILE_KEYS

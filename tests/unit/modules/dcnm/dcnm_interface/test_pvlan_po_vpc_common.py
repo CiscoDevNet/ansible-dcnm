@@ -307,10 +307,12 @@ def test_t_freeform_request_and_merge_never_add_a_blank_line_or_characters():
 # Coexistence of the regular port-channel and vPC PVLAN routes with the caller-supplied patch_version gate.
 #
 # The port-channel (int_port_channel_pvlan_host) and vPC (int_vpc_pvlan_host) PVLAN builders return their own
-# template payload before the engine contribution that the other port-channel/vPC modes reach. That is equivalent to
-# an empty contribution only because no registry binding exists for any PVLAN policy; the first test pins that
-# precondition. The rest drive the real main() through the existing Po/vPC harnesses and compare the ordered request
-# log (method, path, body) of a run without patch_version against runs with the approved and an unapproved value.
+# template payload, then add the registry companions through the engine. The first test pins which companions are
+# registered. The SMU-declared ones (source lot ps1: port-channel QUEUING_POLICY; vPC ENABLE_PFC, ENABLE_QOS, QOS_POLICY,
+# QUEUING_POLICY) are declared by the SMU templates only, so their template default is sent only where the binding is
+# applicable. The rest drive the real main() through the existing Po/vPC harnesses and compare the ordered request log
+# (method, path, body) of a run without patch_version against runs with the approved, a numeric ND and an unapproved value:
+# the logs are equal once those defaults are removed, and the defaults appear only with an applicable patch_version.
 #
 # SIMULATED: every controller answer and preview comes from the existing harness builders. No controller is contacted.
 # ====================================================================================================
@@ -326,10 +328,47 @@ def _log(c):
     return [(m, p, json.loads(b) if isinstance(b, str) else b) for m, p, b in c.calls]
 
 
-def test_port_channel_and_vpc_pvlan_policies_register_only_the_c1_companions():
-    """The parents register exactly their REGISTRY_BINDING companions; the member and the vPC child register
-    nothing (they are written by the parent template). A run that sets none of them is unchanged by the patch value (below)."""
-    assert registered_profile_keys(P.PO_HOST_POLICY) == {"disable_lldp_transmit", "disable_lldp_receive", "spanning_tree_port_type", "disable_queuing_stats"}
+SMU_DECLARED_NVPAIRS = {
+    P.PO_HOST_POLICY: {"QUEUING_POLICY"},
+    P.VPC_HOST_POLICY: {"ENABLE_PFC", "ENABLE_QOS", "QOS_POLICY", "QUEUING_POLICY"},
+}
+APPLICABLE_PATCHES = (APPROVED, "4.4.1")
+
+
+def _without(log, keys):
+    """The request log with `keys` removed from every nvPairs dict of every body."""
+    def strip(obj):
+        if isinstance(obj, dict):
+            return dict((k, strip(v) if k != "nvPairs" else dict((nk, nv) for nk, nv in v.items() if nk not in keys))
+                        for k, v in obj.items())
+        if isinstance(obj, list):
+            return [strip(x) for x in obj]
+        return obj
+    return [(m, p, strip(b)) for m, p, b in log]
+
+
+def _sent_nvpair_keys(log):
+    keys = set()
+
+    def walk(obj):
+        if isinstance(obj, dict):
+            if isinstance(obj.get("nvPairs"), dict):
+                keys.update(obj["nvPairs"])
+            for v in obj.values():
+                walk(v)
+        elif isinstance(obj, list):
+            for x in obj:
+                walk(x)
+    for _m, _p, b in log:
+        walk(b)
+    return keys
+
+
+def test_port_channel_and_vpc_pvlan_policies_register_the_c1_and_ps1_companions():
+    """The parents register exactly their REGISTRY_BINDING companions (c1, iq1 and the SMU-declared ps1 rows); the member and the
+    vPC child register nothing (they are written by the parent template)."""
+    assert registered_profile_keys(P.PO_HOST_POLICY) == {"disable_lldp_transmit", "disable_lldp_receive", "spanning_tree_port_type",
+                                                         "disable_queuing_stats", "queuing_policy"}
     assert registered_profile_keys(P.VPC_HOST_POLICY) == {
         "disable_lldp_transmit",
         "disable_lldp_receive",
@@ -337,6 +376,7 @@ def test_port_channel_and_vpc_pvlan_policies_register_only_the_c1_companions():
         "disable_queuing_stats",
         "acl_filter",
         "disable_qos_stats",  # ingress QoS
+        "enable_pfc", "enable_qos", "qos_policy", "queuing_policy",  # source lot ps1
     }
     for policy in (P.PO_MEMBER_POLICY, P.VPC_PO_POLICY):
         assert registered_profile_keys(policy) == set(), policy
@@ -353,12 +393,15 @@ def _po_create(mode, patch_version=None):
 
 @pytest.mark.parametrize("patch_version", PATCH_VALUES)
 @pytest.mark.parametrize("mode", MODES)
-def test_po_pvlan_creation_sends_the_same_requests_for_any_patch_value(mode, patch_version):
+def test_po_pvlan_creation_differs_by_patch_value_only_in_the_smu_declared_default(mode, patch_version):
+    gated = SMU_DECLARED_NVPAIRS[P.PO_HOST_POLICY]
     reference, status, result = _po_create(mode)
     assert status == "exit", result.get("msg")
+    assert not gated & _sent_nvpair_keys(_log(reference))  # no patch context: QUEUING_POLICY is not synthesized
     c, status, result = _po_create(mode, patch_version)
     assert status == "exit" and result["changed"] is True, result.get("msg")
-    assert _log(c) == _log(reference)
+    assert _without(_log(c), gated) == _log(reference)
+    assert (gated <= _sent_nvpair_keys(_log(c))) is (patch_version in APPLICABLE_PATCHES)
     assert "PATCH_VERSION" not in json.dumps(_log(c)).upper()
 
 
@@ -418,12 +461,15 @@ def _vpc_create(mode, patch_version=None):
 
 @pytest.mark.parametrize("patch_version", PATCH_VALUES)
 @pytest.mark.parametrize("mode", [P_, TP, TS])
-def test_vpc_pvlan_creation_sends_the_same_requests_for_any_patch_value(mode, patch_version):
+def test_vpc_pvlan_creation_differs_by_patch_value_only_in_the_smu_declared_defaults(mode, patch_version):
+    gated = SMU_DECLARED_NVPAIRS[P.VPC_HOST_POLICY]
     reference, status, result = _vpc_create(mode)
     assert status == "exit", result.get("msg")
+    assert not gated & _sent_nvpair_keys(_log(reference))  # no patch context: PFC/QoS/queuing are not synthesized
     c, status, result = _vpc_create(mode, patch_version)
     assert status == "exit" and result["changed"] is True, result.get("msg")
-    assert _log(c) == _log(reference)
+    assert _without(_log(c), gated) == _log(reference)
+    assert (gated <= _sent_nvpair_keys(_log(c))) is (patch_version in APPLICABLE_PATCHES)
     assert "PATCH_VERSION" not in json.dumps(_log(c)).upper()
 
 
@@ -766,7 +812,17 @@ def test_nac_rendered_po_member_removal_in_the_create_phase_is_saved():
 
 
 def test_nac_rendered_vpc_kept_by_the_full_run_overridden_is_accepted_without_writes():
+    # The rendered entry states enable_pfc/enable_qos explicitly (false): SMU-declared companions (source lot ps1) that need an
+    # applicable patch_version, which a NaC run passes when its SMU context is enabled.
+    ctrl = vpc_ctrl()
+    V.converged_previews(ctrl)
+    status, result = V.run_vpc(ctrl, [nac_vpc()], state="overridden", patch_version=APPROVED)
+    assert status == "exit" and writes(ctrl) == [], result.get("msg")
+
+
+def test_nac_rendered_vpc_with_explicit_pfc_and_qos_but_no_patch_context_is_refused_before_any_write():
     ctrl = vpc_ctrl()
     V.converged_previews(ctrl)
     status, result = V.run_vpc(ctrl, [nac_vpc()], state="overridden")
-    assert status == "exit" and writes(ctrl) == [], result.get("msg")
+    assert status == "fail" and writes(ctrl) == [], result.get("msg")
+    assert "patch_version" in result["msg"] and ("enable_pfc" in result["msg"] or "enable_qos" in result["msg"])

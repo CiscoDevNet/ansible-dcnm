@@ -307,3 +307,105 @@ bindings:
         child_template: int_vpc_pvlan_po
         cli: service-policy type qos input <policy> no-stats
         phase: current
+
+  # ==== Source lot ps1_pvlan_smu_qos (5 rows) ====
+  # Registry slice ps1 — PFC, QoS and queuing companions of the port-channel and vPC PVLAN parents.
+  #
+  # These nvPairs used to be native companions of the PVLAN helper, so they were sent (as the template default when omitted)
+  # whatever the caller's patch context. Stock ND templates do not declare them; the SMU templates do. Read from preserved
+  # template captures, `parameters` list of the template (no controller call):
+  #   int_port_channel_pvlan_host QUEUING_POLICY;
+  #   int_vpc_pvlan_host ENABLE_PFC, ENABLE_QOS, QOS_POLICY, QUEUING_POLICY:
+  #     ND 4.2 and ND 4.3 stock baselines: NOT declared;
+  #     SMU 4.3.1.0175006017 (.80), 4.3.1.0175006018 (.90), 4.3.1.0175006020 (.90), 4.3.1.0175006021 (.80): declared.
+  # Template content sha256 (the same content as source lot c1): int_port_channel_pvlan_host 9d10f924...,
+  # int_vpc_pvlan_host 106ac645.... Registered so that the engine's existing patch_version gate decides them per
+  # (parent, field): every approved SMU declares them, so no `patch_versions` subset is set. A numeric ND release at or above
+  # the floor is admitted by the existing selector as for every row; that is the selector's assumption, not a template
+  # reading. SMU 4.3.1.0175006021 declares them but is not an approved patch context of the engine (unchanged here).
+  # reset_wire is the template default, the value the PVLAN helper sent for an omitted field under replaced before this lot;
+  # INFERRED, NOT measured on a PVLAN parent. No `validated_on`. The PVLAN helper keeps their cross-field rules
+  # (qos_policy needs enable_qos true; disable_queuing_stats needs a queuing_policy) and the policy-name form check.
+
+  - parent_template: int_port_channel_pvlan_host
+    parent_nvpair: QUEUING_POLICY
+    profile_key: queuing_policy
+    reset_wire: ''   # the template default; inferred, NOT measured on a PVLAN parent
+    applicable_interface_type: pc
+    applicable_mode: pvlan
+    type: string
+    default_template: ''
+    string_compare: exact
+    presence_model: two_axis
+    emit_when: explicit_only
+    mechanism: passthrough
+    no_log: false
+    min_ndfc_version: 12.6.0.267
+    parent_resolution: desired_parent
+    evidence_ref: int_port_channel_pvlan_host@9d10f924#L121,L496-498; stock ND 4.2/4.3 baselines do not declare it
+
+  - parent_template: int_vpc_pvlan_host
+    parent_nvpair: ENABLE_PFC
+    profile_key: enable_pfc
+    reset_wire: 'false'   # the template default; inferred, NOT measured on a PVLAN parent
+    applicable_interface_type: vpc
+    applicable_mode: pvlan
+    type: boolean
+    default_template: false
+    presence_model: two_axis
+    emit_when: explicit_only
+    mechanism: passthrough
+    no_log: false
+    min_ndfc_version: 12.6.0.267
+    parent_resolution: desired_parent
+    evidence_ref: int_vpc_pvlan_host@106ac645#L155,L279,L652,L682; stock ND 4.2/4.3 baselines do not declare it
+
+  - parent_template: int_vpc_pvlan_host
+    parent_nvpair: ENABLE_QOS
+    profile_key: enable_qos
+    reset_wire: 'false'   # the template default; inferred, NOT measured on a PVLAN parent
+    applicable_interface_type: vpc
+    applicable_mode: pvlan
+    type: boolean
+    default_template: false
+    presence_model: two_axis
+    emit_when: explicit_only
+    mechanism: passthrough
+    no_log: false
+    min_ndfc_version: 12.6.0.267
+    parent_resolution: desired_parent
+    evidence_ref: int_vpc_pvlan_host@106ac645#L160,L280-282,L653,L683; stock ND 4.2/4.3 baselines do not declare it
+
+  - parent_template: int_vpc_pvlan_host
+    parent_nvpair: QOS_POLICY
+    profile_key: qos_policy
+    reset_wire: ''   # the template default; inferred, NOT measured on a PVLAN parent
+    applicable_interface_type: vpc
+    applicable_mode: pvlan
+    type: string
+    default_template: ''
+    string_compare: exact
+    presence_model: two_axis
+    emit_when: explicit_only
+    mechanism: passthrough
+    no_log: false
+    min_ndfc_version: 12.6.0.267
+    parent_resolution: desired_parent
+    evidence_ref: int_vpc_pvlan_host@106ac645#L165,L276-290,L654; stock ND 4.2/4.3 baselines do not declare it
+
+  - parent_template: int_vpc_pvlan_host
+    parent_nvpair: QUEUING_POLICY
+    profile_key: queuing_policy
+    reset_wire: ''   # the template default; inferred, NOT measured on a PVLAN parent
+    applicable_interface_type: vpc
+    applicable_mode: pvlan
+    type: string
+    default_template: ''
+    string_compare: exact
+    presence_model: two_axis
+    emit_when: explicit_only
+    mechanism: passthrough
+    no_log: false
+    min_ndfc_version: 12.6.0.267
+    parent_resolution: desired_parent
+    evidence_ref: int_vpc_pvlan_host@106ac645#L173,L287-290,L657,L687; stock ND 4.2/4.3 baselines do not declare it

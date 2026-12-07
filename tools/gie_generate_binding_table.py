@@ -160,6 +160,13 @@ COMMITTED_BINDINGS = {
     # PR725 ingress QoS: qosStatsSuppressed of the vPC PVLAN parent, the sibling vPC parents' public key and reset form
     # (inferred, NOT measured on a PVLAN parent). See the source lot iq1 in registry_slice_pvlan.yaml.
     ("int_vpc_pvlan_host", "qosStatsSuppressed"): "disable_qos_stats",
+    # PFC, QoS and queuing of the port-channel and vPC PVLAN parents: declared by the SMU templates, not by the stock ND
+    # templates, so the patch_version gate decides them per (parent, field). See the source lot ps1 in registry_slice_pvlan.yaml.
+    ("int_port_channel_pvlan_host", "QUEUING_POLICY"): "queuing_policy",
+    ("int_vpc_pvlan_host", "ENABLE_PFC"): "enable_pfc",
+    ("int_vpc_pvlan_host", "ENABLE_QOS"): "enable_qos",
+    ("int_vpc_pvlan_host", "QOS_POLICY"): "qos_policy",
+    ("int_vpc_pvlan_host", "QUEUING_POLICY"): "queuing_policy",
 
     # int_routed_host -- the first non-switchport parent after the fabric loopback.
     #

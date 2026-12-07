@@ -37,7 +37,7 @@ on. Within a file, the rows keep the order of the original lots, and each lot's 
 | `registry_slice_multicast_bfd.yaml` | PIM and BFD parents | 27 |
 | `registry_slice_ospf.yaml` | OSPF parents, including the routed port-channel | 96 |
 | `registry_slice_port_channel_vpc.yaml` | Port-channel, vPC, peer-link and uplink parents | 103 |
-| `registry_slice_pvlan.yaml` | Private VLAN companion fields | 12 |
+| `registry_slice_pvlan.yaml` | Private VLAN companion fields | 17 |
 | `registry_slice_vlan_mapping.yaml` | VLAN mapping on the Ethernet, port-channel and vPC trunk parents | 6 |
 
 The registry used to be split into 42 files, one per development lot (`registry_slice_0b_22_eigrp.yaml` and so on). Comments in
@@ -46,7 +46,8 @@ a family file, introduced by a `# ==== Source lot ... ====` comment, so a lot na
 rows belong to several families keeps its header in the family that holds most of its rows. The other families point to it. Lot
 `0b_42_l3po_eigrp` came after the grouping and was added directly as a section of its family file, as were the `a4_*`
 and `rp*` lots. Lots `vm1_vlan_mapping` and `dr1_dhcp_relay` came later still and each has a family file of its own. Lot
-`smu020_routed_bfd` was added as a section of `registry_slice_multicast_bfd.yaml`.
+`smu020_routed_bfd` was added as a section of `registry_slice_multicast_bfd.yaml`, and lot `ps1_pvlan_smu_qos` as a section of
+`registry_slice_pvlan.yaml`.
 
 | Original lot | Family files (rows) |
 |--------------|---------------------|
@@ -97,6 +98,7 @@ and `rp*` lots. Lots `vm1_vlan_mapping` and `dr1_dhcp_relay` came later still an
 | `dr1_dhcp_relay` | `registry_slice_dhcp_relay.yaml` (3) |
 | `iq1_vpc_pvlan_qos_stats` | `registry_slice_pvlan.yaml` (1) |
 | `pl1_peer_link` | `registry_slice_port_channel_vpc.yaml` (4) |
+| `ps1_pvlan_smu_qos` | `registry_slice_pvlan.yaml` (5) |
 | `rp1_l3po_l3_controls` | `registry_slice_interface_common.yaml` (2), `registry_slice_multicast_bfd.yaml` (1) |
 | `rp2_l3po_macsec` | `registry_slice_macsec.yaml` (4) |
 | `rp3_l3po_ipv6_redirects` | `registry_slice_hsrp_ipv6_nd.yaml` (7) |

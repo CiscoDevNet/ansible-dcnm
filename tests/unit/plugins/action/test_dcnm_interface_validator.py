@@ -126,7 +126,7 @@ def test_r2_coverage_every_registry_identity_is_mapped_or_an_explained_exception
             unmapped.append(ident)
             continue
         nvpair, kind, parents = entry
-        if nvpair != row["parent_nvpair"] or kind != r2_registry_kind(row):
+        if nvpair != row["parent_nvpair"] or S.r2_nvpair_kind(row["parent_template"], nvpair) != r2_registry_kind(row):
             wrong.append((ident, entry[:2]))
         if row["parent_template"] not in parents and ident not in S.R2_EXCEPTIONS:
             unmapped.append(ident)
@@ -201,6 +201,171 @@ def r2_back(parent, nvpairs, extra_interfaces=()):
     for intf in extra_interfaces:
         rb["response"][0]["interfaces"].append(intf)
     return rb
+
+
+PVLAN_GATED_FIELDS = [
+    ("int_port_channel_pvlan_host", "queuing_policy", "QUEUING_POLICY", "Policy-A", "policy-a"),
+    ("int_vpc_pvlan_host", "enable_pfc", "ENABLE_PFC", True, "false"),
+    ("int_vpc_pvlan_host", "enable_qos", "ENABLE_QOS", True, "false"),
+    ("int_vpc_pvlan_host", "qos_policy", "QOS_POLICY", "Policy-A", "policy-a"),
+    ("int_vpc_pvlan_host", "queuing_policy", "QUEUING_POLICY", "Policy-A", "policy-a"),
+]
+
+
+@pytest.mark.parametrize("parent, key, nvpair, value, wrong", PVLAN_GATED_FIELDS)
+def test_pvlan_gated_field_correct_wrong_and_missing(tmp_path, parent, key, nvpair, value, wrong):
+    cfg = [r2_cfg(parent, **{key: value})]
+    assert r2_run(tmp_path, cfg, r2_back(parent, {nvpair: value}))["failed"] is False
+    assert r2_run(tmp_path, cfg, r2_back(parent, {nvpair: wrong}))["failed"] is True
+    assert r2_run(tmp_path, cfg, r2_back(parent, {}))["failed"] is True
+
+
+@pytest.mark.parametrize("parent, key, nvpair, value, wrong", PVLAN_GATED_FIELDS)
+def test_pvlan_gated_field_explicit_clear_and_omission(tmp_path, parent, key, nvpair, value, wrong):
+    clear = False if isinstance(value, bool) else ""
+    cfg = [r2_cfg(parent, **{key: clear})]
+    assert r2_run(tmp_path, cfg, r2_back(parent, {nvpair: clear}))["failed"] is False
+    assert r2_run(tmp_path, cfg, r2_back(parent, {nvpair: value}))["failed"] is True
+    assert r2_run(tmp_path, cfg, r2_back(parent, {}))["failed"] is True
+    assert r2_run(tmp_path, [r2_cfg(parent)], r2_back(parent, {nvpair: value}))["failed"] is False
+
+
+@pytest.mark.parametrize("parent, key, nvpair", [
+    (parent, key, nvpair) for parent, key, nvpair, value, _wrong in PVLAN_GATED_FIELDS if isinstance(value, str)
+])
+def test_pvlan_policy_case_does_not_change_other_templates(tmp_path, parent, key, nvpair):
+    conventional = "int_dot1q_tunnel_host"
+    cfg = [r2_cfg(parent, **{key: "Policy-A"}), r2_cfg(conventional, **{key: "Policy-B"})]
+    readback = r2_back(parent, {nvpair: "Policy-A"})
+    readback["response"].extend(r2_back(conventional, {nvpair: "policy-b"})["response"])
+    original = copy.deepcopy(readback)
+    assert r2_run(tmp_path, cfg, readback)["failed"] is False
+    assert readback == original
+    readback["response"][0]["interfaces"][0]["nvPairs"][nvpair] = "policy-a"
+    assert r2_run(tmp_path, cfg, readback)["failed"] is True
+
+
+# Exact policy names are compared only when the readback entry carries the expected template. Any other template
+# metadata normalizes the readback by another rule, so the entry fails even when the strings match.
+PVLAN_EXACT_FIELDS = [
+    ("int_port_channel_pvlan_host", "queuing_policy", "QUEUING_POLICY", "int_port_channel_trunk_host"),
+    ("int_vpc_pvlan_host", "qos_policy", "QOS_POLICY", "int_vpc_trunk_host"),
+    ("int_vpc_pvlan_host", "queuing_policy", "QUEUING_POLICY", "int_vpc_trunk_host"),
+]
+PVLAN_EXACT_VALUES = [("policy-a", "Policy-A"), ("Policy-A", "policy-a"), ("Policy-A", "Policy-A"), ("policy-a", "policy-a"), ("", "")]
+_MISSING = object()
+
+
+def r2_set_policy(readback, metadata, index=0):
+    if metadata is _MISSING:
+        del readback["response"][index]["policy"]
+    else:
+        readback["response"][index]["policy"] = metadata
+
+
+@pytest.mark.parametrize("expected, actual", PVLAN_EXACT_VALUES)
+@pytest.mark.parametrize("parent, key, nvpair, other", PVLAN_EXACT_FIELDS)
+def test_pvlan_exact_name_with_the_expected_template(tmp_path, parent, key, nvpair, other, expected, actual):
+    res = r2_run(tmp_path, [r2_cfg(parent, **{key: expected})], r2_back(parent, {nvpair: actual}))
+    assert res["failed"] is (expected != actual)
+    assert "not_compared" not in res["msg"]
+
+
+@pytest.mark.parametrize("metadata", ["missing", "null", "uppercase", "unknown", "other_valid"])
+@pytest.mark.parametrize("expected, actual", PVLAN_EXACT_VALUES)
+@pytest.mark.parametrize("parent, key, nvpair, other", PVLAN_EXACT_FIELDS)
+def test_pvlan_exact_name_without_the_expected_template_fails(tmp_path, parent, key, nvpair, other, expected, actual, metadata):
+    value = {"missing": _MISSING, "null": None, "uppercase": parent.upper(), "unknown": "int_unknown_template", "other_valid": other}[metadata]
+    cfg = [r2_cfg(parent, **{key: expected})]
+    readback = r2_back(parent, {nvpair: actual})
+    r2_set_policy(readback, value)
+    original = copy.deepcopy((cfg, readback))
+    res = r2_run(tmp_path, cfg, readback)
+    assert (cfg, readback) == original
+    assert res["failed"] is True
+    _typ, _mode, _name, full = R2_PARENT_YAML[parent]
+    assert full.lower() in res["msg"] and "'not_compared': ['%s']" % nvpair in res["msg"]
+    assert "'expected': '%s'" % parent in res["msg"]
+    # The value normalized by another template's rule is not reported as a comparison result.
+    assert "'different'" not in res["msg"]
+
+
+@pytest.mark.parametrize("parent, key, nvpair, other", PVLAN_EXACT_FIELDS)
+def test_pvlan_template_guard_keeps_missing_and_other_differences(tmp_path, parent, key, nvpair, other):
+    cfg = [r2_cfg(parent, **{key: "Policy-A", "description": "pvlan-host"})]
+    readback = r2_back(parent, {"DESC": "other"})
+    r2_set_policy(readback, None)
+    res = r2_run(tmp_path, cfg, readback)
+    assert res["failed"] is True
+    assert "'missing': ['%s']" % nvpair in res["msg"] and "'DESC'" in res["msg"] and "not_compared" in res["msg"]
+
+
+@pytest.mark.parametrize("parent, key, nvpair, other", PVLAN_EXACT_FIELDS)
+def test_pvlan_template_guard_needs_a_requested_exact_name(tmp_path, parent, key, nvpair, other):
+    readback = r2_back(parent, {nvpair: "Policy-A", "ENABLE_PFC": "true", "DESC": "pvlan-host"})
+    r2_set_policy(readback, _MISSING)
+    # No exact policy name requested: no template requirement, as before.
+    assert r2_run(tmp_path, [r2_cfg(parent, description="pvlan-host")], readback)["failed"] is False
+    if parent == "int_vpc_pvlan_host":
+        assert r2_run(tmp_path, [r2_cfg(parent, enable_pfc=True)], readback)["failed"] is False
+    # An ignored exact name is not compared, so it needs no template either.
+    cfg = [r2_cfg(parent, **{key: "policy-a"})]
+    assert r2_run(tmp_path, cfg, readback, ignore_fields=[nvpair])["failed"] is False
+    assert r2_run(tmp_path, cfg, readback)["failed"] is True
+
+
+@pytest.mark.parametrize("pvlan_first", [True, False])
+@pytest.mark.parametrize("parent, key, nvpair, other", PVLAN_EXACT_FIELDS)
+def test_pvlan_template_guard_with_conventional_interfaces(tmp_path, parent, key, nvpair, other, pvlan_first):
+    cfg = [r2_cfg(parent, **{key: "Policy-A"}), r2_cfg("int_dot1q_tunnel_host", **{key: "Policy-C"})]
+    entries = [r2_back(parent, {nvpair: "Policy-A"})["response"][0]]
+    # Conventional readbacks keep case folding, with or without template metadata.
+    entries.append(r2_back("int_dot1q_tunnel_host", {nvpair: "POLICY-C"})["response"][0])
+    del entries[-1]["policy"]
+    if key == "qos_policy":
+        # Native vPC trunk QoS on another identity (vpc22) than the PVLAN vPC.
+        trunk = r2_cfg(other, enable_qos=True, qos_policy="Policy-B")
+        trunk["name"] = "vpc22"
+        cfg.append(trunk)
+        entry = r2_back(other, {"ENABLE_QOS": "true", "QOS_POLICY": "policy-b"})["response"][0]
+        entry["interfaces"][0].update(ifName="vPC22", nvPairs=dict(entry["interfaces"][0]["nvPairs"], INTF_NAME="vPC22"))
+        del entry["policy"]
+        entries.append(entry)
+    if not pvlan_first:
+        cfg.reverse()
+        entries.reverse()
+    readback = {"changed": False, "failed": False, "response": entries}
+    original = copy.deepcopy(readback)
+    assert r2_run(tmp_path, cfg, readback)["failed"] is False
+    assert readback == original
+    pvlan_index = 0 if pvlan_first else len(entries) - 1
+    r2_set_policy(readback, other, pvlan_index)
+    res = r2_run(tmp_path, cfg, readback)
+    assert res["failed"] is True and res["msg"].count("not_compared") == 1
+
+
+@pytest.mark.parametrize("bad_first", [True, False])
+@pytest.mark.parametrize("parent, key, nvpair, other", PVLAN_EXACT_FIELDS)
+def test_pvlan_template_guard_checks_every_readback_entry(tmp_path, parent, key, nvpair, other, bad_first):
+    cfg = [r2_cfg(parent, **{key: "policy-a"})]
+    good = r2_back(parent, {nvpair: "policy-a"})["response"][0]
+    bad = r2_back(parent, {nvpair: "Policy-A"})["response"][0]
+    del bad["policy"]
+    readback = {"changed": False, "failed": False, "response": [bad, good] if bad_first else [good, bad]}
+    res = r2_run(tmp_path, cfg, readback)
+    assert res["failed"] is True and "ambiguous_readback" in res["msg"] and "not_compared" in res["msg"]
+    r2_set_policy(readback, parent, 0 if bad_first else 1)
+    readback["response"][0 if bad_first else 1]["interfaces"][0]["nvPairs"][nvpair] = "policy-a"
+    assert r2_run(tmp_path, cfg, readback)["failed"] is False
+
+
+@pytest.mark.parametrize("metadata, failed", [("int_vpc_pvlan_host", False), (None, True)])
+def test_pvlan_template_guard_with_reversed_vpc_peer_serials(tmp_path, metadata, failed):
+    cfg = [r2_cfg("int_vpc_pvlan_host", queuing_policy="Policy-A")]
+    readback = r2_back("int_vpc_pvlan_host", {"QUEUING_POLICY": "Policy-A"})
+    readback["response"][0]["interfaces"][0]["serialNumber"] = SN2 + "~" + SN1
+    r2_set_policy(readback, metadata)
+    assert r2_run(tmp_path, cfg, readback)["failed"] is failed
 
 
 def r2_row(profile_key, parent):
@@ -486,7 +651,7 @@ def test_r2_unrepresentable_requests_are_diagnosed_never_passed(tmp_path, parent
 NATIVE_QOS_PARENTS = sorted((
     "int_trunk_host", "int_access_host", "int_routed_host", "int_pvlan_host",
     "int_port_channel_trunk_host", "int_port_channel_access_host", "int_l3_port_channel", "int_port_channel_dot1q_tunnel_host",
-    "int_vpc_trunk_host", "int_vpc_access_host", "int_vpc_dot1q_tunnel", "int_vpc_pvlan_host",
+    "int_vpc_trunk_host", "int_vpc_access_host", "int_vpc_dot1q_tunnel",
 ))
 # int_dot1q_tunnel_host left this list when lot rp4 registered its QoS keys (test_r2_registered_qos_parents_keep_the_passthrough).
 NO_QOS_PARENTS = ["int_port_channel_pvlan_host", "int_subif", "int_loopback", "int_vlan"]
