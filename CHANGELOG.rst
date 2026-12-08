@@ -8,6 +8,30 @@ This project adheres to `Semantic Versioning <http://semver.org/>`_.
 
 .. contents:: ``Release Versions``
 
+`3.14.0`_
+=====================
+
+**Release Date:** ``2026-12-08``
+
+Added
+-----
+
+- Support for private VLAN (PVLAN) networks on standalone fabrics with PVLAN enabled.
+- PVLAN network attachments to switches and to ports already deployed in the required PVLAN mode.
+- PVLAN mode on Ethernet interfaces, port-channels and vPCs.
+- OSPF, EIGRP, PIM and MACsec options on routed port-channels, and IPv6 addressing and BFD timers on routed Ethernet interfaces.
+- QoS and spanning-tree settings on existing vPC peer-links and ToR uplinks, and VLAN mapping on trunk interfaces.
+- On NDFC 12.6.0.267 or later with a compatible ``patch_version``, PVLAN port-channels and vPCs support queuing policies. PVLAN vPCs also support ingress QoS policies and priority flow control.
+
+Fixed
+-----
+
+- https://github.com/CiscoDevNet/ansible-dcnm/issues/731
+- https://github.com/CiscoDevNet/ansible-dcnm/issues/752
+- https://github.com/CiscoDevNet/ansible-dcnm/issues/759
+- https://github.com/CiscoDevNet/ansible-dcnm/issues/760
+
+
 `3.13.1`_
 =====================
 
@@ -821,6 +845,7 @@ The Ansible Cisco Data Center Network Manager (DCNM) collection includes modules
 - cisco.dcnm.dcnm_network	 - Add and remove Networks from a DCNM managed VXLAN fabric.
 - cisco.dcnm.dcnm_interface - DCNM Ansible Module for managing interfaces.
 
+.. _3.14.0: https://github.com/CiscoDevNet/ansible-dcnm/compare/3.13.1...3.14.0
 .. _3.13.1: https://github.com/CiscoDevNet/ansible-dcnm/compare/3.13.0...3.13.1
 .. _3.13.0: https://github.com/CiscoDevNet/ansible-dcnm/compare/3.12.1...3.13.0
 .. _3.12.1: https://github.com/CiscoDevNet/ansible-dcnm/compare/3.12.0...3.12.1
