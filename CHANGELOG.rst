@@ -11,7 +11,7 @@ This project adheres to `Semantic Versioning <http://semver.org/>`_.
 `3.14.0`_
 =====================
 
-**Release Date:** ``2026-12-08``
+**Release Date:** ``2026-12-10``
 
 Added
 -----
@@ -21,7 +21,6 @@ Added
 - PVLAN mode on Ethernet interfaces, port-channels and vPCs.
 - OSPF, EIGRP, PIM and MACsec options on routed port-channels, and IPv6 addressing and BFD timers on routed Ethernet interfaces.
 - QoS and spanning-tree settings on existing vPC peer-links and ToR uplinks, and VLAN mapping on trunk interfaces.
-- On NDFC 12.6.0.267 or later with a compatible ``patch_version``, PVLAN port-channels and vPCs support queuing policies. PVLAN vPCs also support ingress QoS policies and priority flow control.
 
 Fixed
 -----
