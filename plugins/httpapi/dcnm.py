@@ -210,7 +210,11 @@ class HttpApi(HttpApiBase):
     def check_url_connection(self):
         # Verify HTTPS request URL for DCNM controller is accessible
         try:
-            requests.head(self.connection._url, verify=False)
+            request_options = {"verify": False}
+            if self.connection.get_option("use_proxy") is False:
+                # Disable environment proxies without changing netrc or other Requests settings.
+                request_options["proxies"] = {"http": "", "https": "", "all": ""}
+            requests.head(self.connection._url, **request_options)
         except requests.exceptions.RequestException as e:
             msg = """
 
