@@ -109,8 +109,23 @@ options:
       net_name:
         description:
         - Name of the network being managed
+        - This is the ND networkName, which identifies the network and cannot be
+          changed after the network is created.
+        - The "Network name" field of the ND GUI shows and edits the display name
+          (O(config[].display_name)), not this value. After a network is renamed in
+          the ND GUI, O(config[].net_name) must still be its original name.
         type: str
         required: true
+      display_name:
+        description:
+        - Name of the network as shown in the ND GUI (ND displayName).
+        - Setting a value different from the current display name of an existing
+          network renames it in ND. This does not redeploy the network.
+        - If not specified, a new network uses O(config[].net_name) and an existing
+          network keeps its current display name.
+        - Not supported for child fabrics of multisite or multicluster fabrics.
+        type: str
+        required: false
       vrf_name:
         description:
         - Name of the VRF to which the network belongs to
@@ -721,6 +736,17 @@ EXAMPLES = """
       - net_name: ansible-acl-net
         vrf_name: Tenant-1
         ipv4_acl_in: TENANT-1-IN
+
+# Rename a network: net_name stays the networkName set at creation,
+# display_name is the name shown in the ND GUI.
+- name: Rename network ansible-net13 to vMotion in the ND GUI
+  cisco.dcnm.dcnm_network:
+    fabric: vxlan-fabric
+    state: merged
+    config:
+      - net_name: ansible-net13
+        vrf_name: Tenant-1
+        display_name: vMotion
 
 - name: Create a private VLAN family and attach the isolated network to a switch
   cisco.dcnm.dcnm_network:
@@ -2437,6 +2463,18 @@ class DcnmNetwork:
                 " the VRF association from vrf:{1} to vrf:{2}".format(want["networkName"], have["vrf"], want["vrf"])
             )
 
+        # displayName (the name shown in the ND GUI) is managed only when display_name
+        # is set in the playbook. Otherwise the current one is kept, so that an update
+        # does not undo a rename done in the ND GUI. A displayName change alone does
+        # not need a redeploy, so it sets no *_changed flag.
+        display_name_diff = False
+        have_display_name = getattr(self, "have_display_names", {}).get(have["networkName"])
+        if have_display_name:
+            if want["networkName"] in getattr(self, "explicit_display_names", set()) and want.get("displayName"):
+                display_name_diff = want["displayName"] != have_display_name
+            else:
+                want["displayName"] = have_display_name
+
         json_to_dict_want = json.loads(want["networkTemplateConfig"])
         json_to_dict_have = json.loads(have["networkTemplateConfig"])
 
@@ -2630,6 +2668,8 @@ class DcnmNetwork:
                 ipv4_acl_in_diff = ipv4_acl_in_have != ipv4_acl_in_want
                 comparisons.append(ipv4_acl_in_diff)
 
+            comparisons.append(display_name_diff)
+
             if any(comparisons):
                 # The network updates with missing networkId will have to use existing
                 # networkId from the instance of the same network on DCNM.
@@ -2808,6 +2848,8 @@ class DcnmNetwork:
                 ipv4_acl_in_diff = ipv4_acl_in_have != ipv4_acl_in_want
                 comparisons.append(ipv4_acl_in_diff)
 
+            comparisons.append(display_name_diff)
+
             if any(comparisons):
                 # The network updates with missing networkId will have to use existing
                 # networkId from the instance of the same network on DCNM.
@@ -2924,7 +2966,7 @@ class DcnmNetwork:
                 "fabric": self.fabric,
                 "vrf": net.get("vrf_name"),
                 "networkName": net["net_name"],
-                "displayName": net["net_name"],
+                "displayName": net.get("display_name") or net["net_name"],
                 "networkId": net.get("net_id", None),  # Network id will be auto generated in get_diff_merge()
                 "networkTemplate": n_template,
                 "networkExtensionTemplate": ne_template,
@@ -3115,6 +3157,9 @@ class DcnmNetwork:
             del t_conf["mcastGroup"]
 
         net.update({"networkTemplateConfig": json.dumps(t_conf)})
+        # displayName is the name shown (and renamed) in the ND GUI. Keep it so
+        # diff_for_create can preserve or compare it.
+        self.__dict__.setdefault("have_display_names", {})[net.get("networkName")] = net.get("displayName")
         net.pop("displayName", None)
         net.pop("serviceNetworkTemplate", None)
         net.pop("source", None)
@@ -3276,6 +3321,69 @@ class DcnmNetwork:
                     return net
 
         return None
+
+    def add_renamed_network_hint(self, resp):
+        """
+        Explain a create request that ND rejected because the network already exists.
+
+        Renaming a network in the ND GUI changes only its displayName: its
+        networkName, which this module uses as net_name, stays the same. A playbook
+        that uses the new name makes the module create the network again, and ND
+        rejects the request with "A network with id ... already exists".
+
+        When resp is such an error, read the networks of the fabric and look for a
+        network whose displayName, or networkId, matches a network the module tried
+        to create. The fabric is read only in this error case.
+
+        Args:
+            resp (dict or str): Failed ND response.
+
+        Returns:
+            dict or str: resp, with an explanation added if such a network is found.
+        """
+        if "already exists" not in str(resp).lower():
+            return resp
+
+        have_names = {net["networkName"] for net in self.have_create}
+        creates = [net for net in self.want_create if net["networkName"] not in have_names]
+        if not creates:
+            return resp
+
+        path = self.paths["GET_NET"].format(self.fabric)
+        networks = dcnm_send(self.module, "GET", path)
+        inventory = networks.get("DATA") if isinstance(networks, dict) else None
+        if not isinstance(inventory, list):
+            return resp
+
+        for want in creates:
+            net_name = want["networkName"]
+            net_id = want.get("networkId")
+            for net in inventory:
+                if not isinstance(net, dict) or net.get("networkName") == net_name:
+                    continue
+                if net.get("displayName") == net_name:
+                    reason = "has this name as its displayName (the name shown in the ND GUI)"
+                elif net_id is not None and str(net.get("networkId")) == str(net_id):
+                    reason = "already uses networkId {0}".format(net_id)
+                else:
+                    continue
+                hint = (
+                    "Network '{0}' does not exist in fabric '{1}', but network '{2}' "
+                    "(displayName: '{3}', networkId: {4}) {5}. net_name must be the ND "
+                    "networkName, which does not change when the network is renamed in "
+                    "the ND GUI. To manage this network, set net_name to '{2}' and "
+                    "display_name to '{0}'.".format(
+                        net_name, self.fabric, net.get("networkName"), net.get("displayName"), net.get("networkId"), reason
+                    )
+                )
+                if isinstance(resp, dict):
+                    resp = copy.deepcopy(resp)
+                    resp["RENAMED_NETWORK"] = hint
+                else:
+                    resp = "{0} {1}".format(resp, hint)
+                return resp
+
+        return resp
 
     def get_have(self):
         caller = inspect.stack()[1][3]
@@ -3592,6 +3700,8 @@ class DcnmNetwork:
             net_deploy = net.get("deploy", True)
 
             want_create.append(self.update_create_params(net))
+            if net.get("display_name"):
+                self.__dict__.setdefault("explicit_display_names", set()).add(net["net_name"])
 
             if not net.get("attach"):
                 continue
@@ -5944,6 +6054,7 @@ class DcnmNetwork:
             # Parent-specific attributes: attributes present in full spec but not in child spec
             net_spec = dict(
                 net_name=dict(required=True, type="str", length_max=64),
+                display_name=dict(type="str"),
                 net_id=dict(type="int", range_max=16777214),
                 vrf_name=dict(type="str", length_max=32),
                 attach=dict(type="list"),
@@ -5975,6 +6086,7 @@ class DcnmNetwork:
             # Full specification for non-child, non-parent fabrics
             net_spec = dict(
                 net_name=dict(required=True, type="str", length_max=64),
+                display_name=dict(type="str"),
                 net_id=dict(type="int", range_max=16777214),
                 vrf_name=dict(type="str", length_max=32),
                 attach=dict(type="list"),
@@ -6374,6 +6486,8 @@ class DcnmNetwork:
         msg = "ENTERED. "
         msg += f"caller: {caller}. "
         self.log.debug(msg)
+
+        resp = self.add_renamed_network_hint(resp)
 
         # Donot Rollback for Multi-site fabrics
         if self.is_ms_fabric or self.fabric_type != "standalone":
