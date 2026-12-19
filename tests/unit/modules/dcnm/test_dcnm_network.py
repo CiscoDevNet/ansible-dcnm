@@ -969,6 +969,151 @@ class TestDcnmNetworkModule(TestDcnmModule):
         )
         self.assertTrue(diff[-1])
 
+    # Issue #540: the "Network name" field of the ND GUI edits displayName only.
+    # networkName (net_name) never changes.
+
+    def _build_display_name_update(self, have_display_name, want_display_name=None, explicit=False):
+        dcnm_net = self._build_ipv4_acl_payload_network()
+        dcnm_net.module = Mock()
+        template = self._build_secondary_ip_network_template()
+        want = self._build_secondary_ip_update_payload(template)
+        have = copy.deepcopy(want)
+        if want_display_name is not None:
+            want["displayName"] = want_display_name
+        dcnm_net.have_display_names = {have["networkName"]: have_display_name}
+        if explicit:
+            dcnm_net.explicit_display_names = {want["networkName"]}
+        return dcnm_net, want, have
+
+    @staticmethod
+    def _redeploy_flags(diff):
+        # diff_for_create returns (create, *flags) with warn_msg at index 3.
+        return [flag for index, flag in enumerate(diff) if index not in (0, 3)]
+
+    def test_dcnm_net_display_name_create_payload(self):
+        dcnm_net = self._build_ipv4_acl_payload_network()
+
+        payload = dcnm_net.update_create_params(
+            {"net_name": "DATA", "vrf_name": "Tenant-1", "display_name": "vMotion1"}
+        )
+        self.assertEqual(payload["networkName"], "DATA")
+        self.assertEqual(payload["displayName"], "vMotion1")
+
+        payload = dcnm_net.update_create_params({"net_name": "DATA", "vrf_name": "Tenant-1"})
+        self.assertEqual(payload["displayName"], "DATA")
+
+    def test_dcnm_net_display_name_is_accepted_by_validation(self):
+        dcnm_net = self._build_xconnect_validator(None, None)
+        del dcnm_net.config[0]["xconnect"]
+        dcnm_net.config[0]["display_name"] = "vMotion1"
+
+        dcnm_net.validate_input()
+
+        self.assertEqual(dcnm_net.validated[0]["display_name"], "vMotion1")
+
+    def test_dcnm_net_normalize_records_have_display_name(self):
+        dcnm_net = dcnm_network.DcnmNetwork.__new__(dcnm_network.DcnmNetwork)
+        dcnm_net.dcnm_version = 12
+        dcnm_net.patch_version = None
+        dcnm_net.fabric_type = "standalone"
+        network = self._build_secondary_ip_update_payload(self._build_secondary_ip_network_template())
+        network["displayName"] = "vMotion1"
+
+        normalized = dcnm_net.normalize_have_network(network)
+
+        self.assertNotIn("displayName", normalized)
+        self.assertEqual(dcnm_net.have_display_names, {"sec-ip-test": "vMotion1"})
+
+    def test_dcnm_net_display_name_omitted_is_idempotent_after_gui_rename(self):
+        dcnm_net, want, have = self._build_display_name_update("vMotion1")
+
+        diff = dcnm_net.diff_for_create(want, have)
+
+        self.assertEqual(diff[0], {})
+
+    def test_dcnm_net_display_name_omitted_update_keeps_gui_rename(self):
+        dcnm_net, want, have = self._build_display_name_update("vMotion1")
+        template = json.loads(want["networkTemplateConfig"])
+        template["intfDescription"] = "new description"
+        want["networkTemplateConfig"] = json.dumps(template)
+
+        diff = dcnm_net.diff_for_create(want, have)
+
+        self.assertEqual(diff[0]["networkName"], "sec-ip-test")
+        self.assertEqual(diff[0]["displayName"], "vMotion1")
+
+    def test_dcnm_net_display_name_change_updates_without_redeploy(self):
+        dcnm_net, want, have = self._build_display_name_update("vMotion1", "vMotion2", explicit=True)
+
+        diff = dcnm_net.diff_for_create(want, have)
+
+        self.assertEqual(diff[0]["displayName"], "vMotion2")
+        self.assertFalse(any(self._redeploy_flags(diff)))
+
+    def test_dcnm_net_display_name_equal_is_idempotent(self):
+        dcnm_net, want, have = self._build_display_name_update("vMotion1", "vMotion1", explicit=True)
+
+        diff = dcnm_net.diff_for_create(want, have)
+
+        self.assertEqual(diff[0], {})
+
+    def _build_create_conflict(self, inventory):
+        dcnm_net = self._build_ipv4_acl_payload_network()
+        dcnm_net.module = Mock()
+        dcnm_net.paths = {"GET_NET": "/networks/{}"}
+        dcnm_net.have_create = []
+        dcnm_net.want_create = [
+            dcnm_net.update_create_params({"net_name": "vMotion1", "net_id": 40203, "vrf_name": "NA"})
+        ]
+        self.run_dcnm_send.return_value = {"RETURN_CODE": 200, "DATA": inventory}
+        resp = {"RETURN_CODE": 400, "DATA": {"message": "A network with id 40203 already exists"}}
+        return dcnm_net, resp
+
+    def test_dcnm_net_create_conflict_hint_matches_display_name(self):
+        dcnm_net, resp = self._build_create_conflict(
+            [{"networkName": "DATA", "displayName": "vMotion1", "networkId": 40203}]
+        )
+
+        result = dcnm_net.add_renamed_network_hint(resp)
+
+        self.assertEqual(result["DATA"], resp["DATA"])
+        self.assertIn("displayName", result["RENAMED_NETWORK"])
+        self.assertIn("set net_name to 'DATA' and display_name to 'vMotion1'", result["RENAMED_NETWORK"])
+        self.assertNotIn("RENAMED_NETWORK", resp)
+
+    def test_dcnm_net_create_conflict_hint_matches_network_id(self):
+        dcnm_net, resp = self._build_create_conflict(
+            [{"networkName": "DATA", "displayName": "DATA", "networkId": 40203}]
+        )
+
+        result = dcnm_net.add_renamed_network_hint(resp)
+
+        self.assertIn("already uses networkId 40203", result["RENAMED_NETWORK"])
+
+    def test_dcnm_net_create_conflict_hint_without_match(self):
+        dcnm_net, resp = self._build_create_conflict(
+            [{"networkName": "OTHER", "displayName": "OTHER", "networkId": 40999}]
+        )
+
+        self.assertEqual(dcnm_net.add_renamed_network_hint(resp), resp)
+
+    def test_dcnm_net_failure_reports_create_conflict_hint(self):
+        dcnm_net, resp = self._build_create_conflict(
+            [{"networkName": "DATA", "displayName": "vMotion1", "networkId": 40203}]
+        )
+        dcnm_net.is_ms_fabric = True
+
+        dcnm_net.failure(resp)
+
+        self.assertIn("RENAMED_NETWORK", dcnm_net.module.fail_json.call_args.kwargs["msg"])
+
+    def test_dcnm_net_other_errors_do_not_read_networks(self):
+        dcnm_net, resp = self._build_create_conflict([])
+        resp = {"RETURN_CODE": 500, "DATA": {"message": "Internal error"}}
+
+        self.assertEqual(dcnm_net.add_renamed_network_hint(resp), resp)
+        self.run_dcnm_send.assert_not_called()
+
     def test_dcnm_net_split_rejects_ipv4_acl_in_child_override(self):
         action = dcnm_network_action.ActionModule.__new__(
             dcnm_network_action.ActionModule
