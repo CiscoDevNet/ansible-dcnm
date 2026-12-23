@@ -6272,7 +6272,7 @@ class DcnmIntf:
             int_vrf=dict(type="str", default="default"),
             ipv6_addr=dict(type="ipv6", default=""),
             route_tag=dict(type="str", default=""),
-            speed=dict(type="str", default="Auto"),
+            speed=dict(type="str"),
             cmds=dict(type="list", elements="str"),
             description=dict(type="str", default=""),
             admin_state=dict(type="bool", default=True),
@@ -7518,9 +7518,15 @@ class DcnmIntf:
             delem[profile]["admin_state"]
         ).lower()
 
-        intf["interfaces"][0]["nvPairs"]["SPEED"] = self.dcnm_intf_xlate_speed(
-            str(delem[profile].get("speed", ""))
-        )
+        # The shared payload starts with SPEED=Auto, but int_fabric_loopback_11_1
+        # does not declare SPEED. Keep explicit values and the user loopback default.
+        speed = delem[profile].get("speed")
+        if speed is None and delem[profile]["mode"] == "fabric":
+            intf["interfaces"][0]["nvPairs"].pop("SPEED", None)
+        else:
+            intf["interfaces"][0]["nvPairs"]["SPEED"] = self.dcnm_intf_xlate_speed(
+                "Auto" if speed is None else str(speed)
+            )
 
         # Properties for mode 'lo' Loopback Interfaces
         if delem[profile]["mode"] == "lo":
