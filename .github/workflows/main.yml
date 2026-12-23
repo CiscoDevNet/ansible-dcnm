@@ -24,10 +24,10 @@ jobs:
         ansible: [2.15.13, 2.16.14, 2.17.12, 2.18.6]
     steps:
       - name: Check out code
-        uses: actions/checkout@v2
+        uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
 
       - name: Set up Python "3.11"
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
@@ -38,7 +38,7 @@ jobs:
         run: ansible-galaxy collection build --output-path "${GITHUB_WORKSPACE}/.cache/v${{ matrix.ansible }}/collection-tarballs"
 
       - name: Store migrated collection artifacts
-        uses: actions/upload-artifact@v4.4.0
+        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
         with:
           name: collection_v${{ matrix.ansible }}
           path: .cache/v${{ matrix.ansible }}/collection-tarballs
@@ -59,7 +59,7 @@ jobs:
             python: "3.10"
     steps:
       - name: Set up Python (v${{ matrix.python }})
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
 
@@ -67,7 +67,7 @@ jobs:
         run: pip install https://github.com/ansible/ansible/archive/v${{ matrix.ansible }}.tar.gz --disable-pip-version-check
 
       - name: Download migrated collection artifacts
-        uses: actions/download-artifact@v4.1.7
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
         with:
           name: collection_v${{ matrix.ansible }}
           path: .cache/v${{ matrix.ansible }}/collection-tarballs
@@ -90,7 +90,7 @@ jobs:
         ansible: [2.15.13, 2.16.14, 2.17.12, 2.18.6]
     steps:
       - name: Set up Python "3.11"
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
@@ -113,7 +113,7 @@ jobs:
         run: pip install pytest==7.4.4
 
       - name: Download migrated collection artifacts
-        uses: actions/download-artifact@v4.1.7
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
         with:
           name: collection_v${{ matrix.ansible }}
           path: .cache/v${{ matrix.ansible }}/collection-tarballs
