@@ -4531,13 +4531,16 @@ Examples
     #   Note: Replace will only work on the interfaces mentioned in the playbook.
     #
     # Overridden:
-    #   Interfaces defined in the playbook will be overridden in the target fabric.
+    #   With config: [] or no config, the module deletes or resets eligible interfaces
+    #   on all switches in the fabric.
     #
-    #   The state of the interfaces listed in the playbook will serve as source of truth for all
-    #   the interfaces under the fabric mentioned. Additions and deletions will be done to bring
-    #   the DCNM interfaces to the state listed in the playbook. All interfaces other than the
-    #   ones mentioned in the playbook will either be deleted or reset to default state.
-    #   Note: Override will work on the all the interfaces present in the DCNM Fabric.
+    #   With a nonempty config, the module manages the listed interfaces and deletes
+    #   or resets unlisted interfaces only on the switches specified in config.
+    #   For example, if you list only Ethernet1/11 on the standalone switch 10.15.34.13,
+    #   other eligible interfaces on that switch can be deleted or reset.
+    #
+    #   In both cases, override_intf_types limits which interface types can be
+    #   deleted or reset. An empty list includes all types.
     #
     # Deleted:
     #   Interfaces defined in the playbook will be deleted in the target fabric.
@@ -4671,13 +4674,13 @@ Examples
                 - no shutdown
               description: "loopback interface 103 configuration - overridden"
 
-    # To override all interface on all switches in the fabric
+    # To delete or reset eligible interfaces on all switches in the fabric
     - name: Override loopback interfaces
       cisco.dcnm.dcnm_interface:
         fabric: mmudigon-fabric
         state: overridden                     # only choose from [merged, replaced, deleted, overridden, query]
 
-    # To override all interfaces on a particular switche in the fabric
+    # To delete or reset eligible interfaces on one switch
     - name: Override loopback interfaces
       cisco.dcnm.dcnm_interface:
         fabric: mmudigon-fabric
