@@ -2163,10 +2163,13 @@ EXAMPLES = """
 #   With config: [] or no config, the module deletes or resets eligible interfaces
 #   on all switches in the fabric.
 #
-#   With a nonempty config, the module manages the listed interfaces and deletes
-#   or resets unlisted interfaces only on the switches specified in config.
-#   For example, if you list only Ethernet1/11 on the standalone switch 10.15.34.13,
-#   other eligible interfaces on that switch can be deleted or reset.
+#   With a nonempty config, the module checks the specified switches for
+#   unlisted interfaces to delete or reset. For example, if you list only
+#   Ethernet1/11 on standalone switch 10.15.34.13, other eligible interfaces
+#   on that switch can be deleted or reset.
+#
+#   A shared vPC can appear on either peer. If vPCs are in scope, naming just
+#   one peer can delete an unlisted shared vPC on both peers.
 #
 #   In both cases, override_intf_types limits which interface types can be
 #   deleted or reset. An empty list includes all types.
@@ -2309,7 +2312,7 @@ EXAMPLES = """
     fabric: mmudigon-fabric
     state: overridden                     # only choose from [merged, replaced, deleted, overridden, query]
 
-# To delete or reset eligible interfaces on one switch
+# To delete or reset eligible interfaces on one standalone switch
 - name: Override loopback interfaces
   cisco.dcnm.dcnm_interface:
     fabric: mmudigon-fabric
